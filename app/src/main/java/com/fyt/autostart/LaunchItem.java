@@ -11,6 +11,8 @@ public class LaunchItem {
     public static final String MEDIA_NEXT = "next";
     public static final String MEDIA_PREVIOUS = "previous";
 
+    public static final String MEDIA_TARGET_AUTO_PREVIOUS = "__AUTO_PREVIOUS__";
+
     private String type;
     private String packageName;
     private String appName;
@@ -48,8 +50,15 @@ public class LaunchItem {
     }
 
     public static LaunchItem createMediaKey(String mediaAction, int delaySeconds) {
+        return createMediaKey(mediaAction, MEDIA_TARGET_AUTO_PREVIOUS, "", delaySeconds);
+    }
+
+    public static LaunchItem createMediaKey(String mediaAction, String targetPackage,
+                                            String targetAppName, int delaySeconds) {
         LaunchItem item = new LaunchItem(TYPE_MEDIA_KEY, delaySeconds);
         item.setMediaAction(mediaAction);
+        item.setTargetPackage(targetPackage);
+        item.setTargetAppName(targetAppName);
         return item;
     }
 
@@ -157,7 +166,14 @@ public class LaunchItem {
             case TYPE_VOLUME:
                 return "控制動作 • 調整系統媒體音量 (STREAM_MUSIC)";
             case TYPE_MEDIA_KEY:
-                return "控制動作 • 發送系統媒體按鍵事件";
+                if (MEDIA_TARGET_AUTO_PREVIOUS.equals(getTargetPackage())) {
+                    return "目標：自動鎖定前一個啟動的 App";
+                }
+                if (getTargetPackage().isEmpty()) {
+                    return "目標：不指定（全域媒體按鍵）";
+                }
+                String mediaLabel = getTargetAppName().isEmpty() ? getTargetPackage() : getTargetAppName();
+                return "目標：" + mediaLabel + " (" + getTargetPackage() + ")";
             case TYPE_PLAYLIST_SEARCH:
                 if (getTargetPackage().isEmpty()) {
                     return "指定播放器：系統預設";

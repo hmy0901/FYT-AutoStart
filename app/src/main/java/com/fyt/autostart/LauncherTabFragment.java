@@ -22,6 +22,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -306,7 +308,7 @@ public class LauncherTabFragment extends Fragment {
                 showVolumeConfigDialog(position, item.getVolumePercent());
                 break;
             case LaunchItem.TYPE_MEDIA_KEY:
-                showMediaKeyConfigDialog(position);
+                showMediaKeyConfigDialog(position, item);
                 break;
             case LaunchItem.TYPE_PLAYLIST_SEARCH:
                 showPlaylistSearchConfigDialog(position, item);
@@ -390,7 +392,7 @@ public class LauncherTabFragment extends Fragment {
                     if (which == 0) {
                         showVolumeConfigDialog(-1, 50);
                     } else if (which == 1) {
-                        showMediaKeyConfigDialog(-1);
+                        showMediaKeyConfigDialog(-1, null);
                     } else if (which == 2) {
                         showPlaylistSearchConfigDialog(-1, null);
                     }
@@ -448,9 +450,19 @@ public class LauncherTabFragment extends Fragment {
                 .show();
     }
 
-    private void showMediaKeyConfigDialog(int editPosition) {
+    private void showMediaKeyConfigDialog(int editPosition, @Nullable LaunchItem existing) {
         Context ctx = getContext();
         if (ctx == null) return;
+
+        LinearLayout container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad / 2);
+
+        TextView tvActionLabel = new TextView(ctx);
+        tvActionLabel.setText("控制動作：");
+        container.addView(tvActionLabel);
+
         final String[] labels = new String[]{
                 "播放 (Play)",
                 "暫停 (Pause)",
@@ -463,15 +475,100 @@ public class LauncherTabFragment extends Fragment {
                 LaunchItem.MEDIA_NEXT,
                 LaunchItem.MEDIA_PREVIOUS
         };
+
+        RadioGroup radioGroup = new RadioGroup(ctx);
+        String currentAction = existing != null ? existing.getMediaAction() : LaunchItem.MEDIA_PLAY;
+        int checkedId = 0;
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton rb = new RadioButton(ctx);
+            rb.setId(View.generateViewId());
+            rb.setText(labels[i]);
+            rb.setTag(actions[i]);
+            radioGroup.addView(rb);
+            if (actions[i].equals(currentAction) || (i == 0 && checkedId == 0)) {
+                checkedId = rb.getId();
+            }
+        }
+        radioGroup.check(checkedId);
+        container.addView(radioGroup);
+
+        TextView tvTargetLabel = new TextView(ctx);
+        tvTargetLabel.setText("目標播放器：");
+        tvTargetLabel.setPadding(0, pad / 2, 0, 4);
+        container.addView(tvTargetLabel);
+
+        final String[] selectedPkg = new String[]{
+                existing != null ? existing.getTargetPackage() : LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS
+        };
+        final String[] selectedName = new String[]{
+                existing != null ? existing.getTargetAppName() : ""
+        };
+
+        Button btnPickTarget = new Button(ctx);
+        updateMediaTargetButtonText(btnPickTarget, selectedPkg[0], selectedName[0]);
+        btnPickTarget.setOnClickListener(v -> showMediaTargetPickerDialog((pkg, name) -> {
+            selectedPkg[0] = pkg;
+            selectedName[0] = name;
+            updateMediaTargetButtonText(btnPickTarget, pkg, name);
+        }));
+        container.addView(btnPickTarget);
+
         new AlertDialog.Builder(ctx)
-                .setTitle(editPosition >= 0 ? "修改媒體播放控制動作" : "選擇媒體播放控制動作")
-                .setItems(labels, (dialog, which) -> {
-                    if (editPosition >= 0 && editPosition < launchQueue.size()) {
-                        launchQueue.get(editPosition).setMediaAction(actions[which]);
+                .setTitle(editPosition >= 0 ? "修改媒體播放控制動作" : "新增媒體播放控制動作")
+                .setView(container)
+                .setPositiveButton(editPosition >= 0 ? "儲存" : "加入序列", (dialog, which) -> {
+                    int checked = radioGroup.getCheckedRadioButtonId();
+                    View rb = radioGroup.findViewById(checked);
+                    String chosenAction = rb != null && rb.getTag() != null
+                            ? rb.getTag().toString() : LaunchItem.MEDIA_PLAY;
+
+                    if (editPosition >= 0 && editPosition < launchQueue.size() && existing != null) {
+                        existing.setMediaAction(chosenAction);
+                        existing.setTargetPackage(selectedPkg[0]);
+                        existing.setTargetAppName(selectedName[0]);
                         PrefsManager.saveLaunchQueue(ctx, launchQueue);
                         queueAdapter.notifyItemChanged(editPosition);
                     } else {
-                        appendQueueItem(LaunchItem.createMediaKey(actions[which], 2));
+                        appendQueueItem(LaunchItem.createMediaKey(
+                                chosenAction, selectedPkg[0], selectedName[0], 2));
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void updateMediaTargetButtonText(Button btn, String pkg, String name) {
+        if (LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS.equals(pkg)) {
+            btn.setText("自動鎖定前一個啟動的 App（點擊變更）");
+        } else if (pkg == null || pkg.isEmpty()) {
+            btn.setText("不指定（全域媒體按鍵）");
+        } else {
+            String label = (name == null || name.isEmpty()) ? pkg : name;
+            btn.setText(label + " (" + pkg + ")");
+        }
+    }
+
+    private void showMediaTargetPickerDialog(PlayerSelectedCallback callback) {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        List<AppPickerAdapter.AppEntry> apps = loadLaunchableApps();
+        String[] labels = new String[apps.size() + 2];
+        labels[0] = "自動鎖定前一個啟動的 App（推薦）";
+        labels[1] = "不指定（發送全域媒體按鍵）";
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i + 2] = apps.get(i).appName + " (" + apps.get(i).packageName + ")";
+        }
+
+        new AlertDialog.Builder(ctx)
+                .setTitle("選擇接收媒體按鍵的目標播放器")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == 0) {
+                        callback.onSelected(LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS, "");
+                    } else if (which == 1) {
+                        callback.onSelected("", "");
+                    } else {
+                        AppPickerAdapter.AppEntry entry = apps.get(which - 2);
+                        callback.onSelected(entry.packageName, entry.appName);
                     }
                 })
                 .setNegativeButton("取消", null)

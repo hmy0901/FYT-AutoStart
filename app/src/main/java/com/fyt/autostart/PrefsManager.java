@@ -189,7 +189,10 @@ public final class PrefsManager {
                 return LaunchItem.createVolume(obj.optInt("volumePercent", 50), delay);
             case LaunchItem.TYPE_MEDIA_KEY:
                 return LaunchItem.createMediaKey(
-                        obj.optString("mediaAction", LaunchItem.MEDIA_PLAY), delay);
+                        obj.optString("mediaAction", LaunchItem.MEDIA_PLAY),
+                        obj.optString("targetPackage", LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS),
+                        obj.optString("targetAppName", ""),
+                        delay);
             case LaunchItem.TYPE_PLAYLIST_SEARCH:
                 String query = obj.optString("searchQuery", "");
                 if (!query.isEmpty()) {

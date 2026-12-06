@@ -68,6 +68,7 @@ public class SequentialLaunchService extends Service {
     private final Runnable wifiReconnectRunnable = () -> attemptWifiPriorityConnect(false);
     private int wifiFailoverOffset = 0;
     private boolean hasCheckedOtaThisSession = false;
+    private String lastLaunchedPackage = "";
 
     public static boolean isSequenceRunning() {
         return isSequenceRunning.get();
@@ -129,6 +130,7 @@ public class SequentialLaunchService extends Service {
 
     private void startLaunchSequence() {
         cancelPendingSequence();
+        lastLaunchedPackage = "";
 
         List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
         if (queue.isEmpty()) {
@@ -179,14 +181,20 @@ public class SequentialLaunchService extends Service {
             case LaunchItem.TYPE_VOLUME:
                 applyMediaVolume(item.getVolumePercent());
                 break;
-            case LaunchItem.TYPE_MEDIA_KEY:
-                sendMediaKey(item.getMediaAction());
+            case LaunchItem.TYPE_MEDIA_KEY: {
+                String targetPkg = item.getTargetPackage();
+                if (LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS.equals(targetPkg)) {
+                    targetPkg = lastLaunchedPackage;
+                }
+                sendMediaKey(item.getMediaAction(), targetPkg);
                 break;
+            }
             case LaunchItem.TYPE_PLAYLIST_SEARCH:
                 launchPlaylistSearch(item.getSearchQuery(), item.getTargetPackage());
                 break;
             case LaunchItem.TYPE_APP:
             default:
+                lastLaunchedPackage = item.getPackageName();
                 launchTargetApp(item.getPackageName());
                 break;
         }
@@ -223,10 +231,9 @@ public class SequentialLaunchService extends Service {
         }
     }
 
-    private void sendMediaKey(String mediaAction) {
+    private void sendMediaKey(String mediaAction, String targetPackage) {
         try {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) return;
             int keyCode;
             switch (mediaAction) {
                 case LaunchItem.MEDIA_PAUSE:
@@ -244,9 +251,28 @@ public class SequentialLaunchService extends Service {
                     break;
             }
             long now = SystemClock.uptimeMillis();
-            am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
-            am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
-            Log.i(TAG, "Dispatched media key: " + mediaAction + " (keyCode=" + keyCode + ")");
+            KeyEvent downEvent = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0);
+            KeyEvent upEvent = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0);
+
+            if (targetPackage != null && !targetPackage.trim().isEmpty()) {
+                String pkg = targetPackage.trim();
+                Intent downIntent = new Intent(Intent.ACTION_MEDIA_BUTTON);
+                downIntent.putExtra(Intent.EXTRA_KEY_EVENT, downEvent);
+                downIntent.setPackage(pkg);
+                sendBroadcast(downIntent);
+
+                Intent upIntent = new Intent(Intent.ACTION_MEDIA_BUTTON);
+                upIntent.putExtra(Intent.EXTRA_KEY_EVENT, upEvent);
+                upIntent.setPackage(pkg);
+                sendBroadcast(upIntent);
+                Log.i(TAG, "Sent targeted ACTION_MEDIA_BUTTON (" + mediaAction + ") to " + pkg);
+            }
+
+            if (am != null) {
+                am.dispatchMediaKeyEvent(downEvent);
+                am.dispatchMediaKeyEvent(upEvent);
+                Log.i(TAG, "Dispatched media key: " + mediaAction + " (keyCode=" + keyCode + ")");
+            }
         } catch (Exception e) {
             Log.e(TAG, "Failed to dispatch media key: " + mediaAction, e);
         }

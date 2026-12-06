@@ -9,25 +9,33 @@ import android.widget.Toast;
 
 public class GeminiVoiceBridgeActivity extends Activity {
     private static final String TAG = "GeminiVoiceBridge";
-    private static final String PKG_GEMINI = "com.google.android.apps.bard";
     private static final String PKG_GOOGLE_APP = "com.google.android.googlequicksearchbox";
+    private static final String PKG_GEMINI = "com.google.android.apps.bard";
+    private static final String EXTRA_ASSIST_HINT_KEYBOARD = "android.intent.extra.ASSIST_INPUT_HINT_KEYBOARD";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        launchGeminiOrFallback();
+        launchAssistantOverlayOrFallback();
         finish();
     }
 
-    private void launchGeminiOrFallback() {
+    private void launchAssistantOverlayOrFallback() {
         boolean directVoice = PrefsManager.isGeminiDirectVoiceMode(this);
-        PackageManager pm = getPackageManager();
 
-        // 1. Try standalone Gemini App (com.google.android.apps.bard)
+        // Priority 1: Directly invoke Google / Gemini Assistant listening overlay via Google App package.
+        // IMPORTANT: Always call setPackage(PKG_GOOGLE_APP) to prevent self-interception infinite loop
+        // when this app is configured as the system default digital assistant.
         if (directVoice) {
-            if (tryStartAction(PKG_GEMINI, Intent.ACTION_VOICE_COMMAND)) return;
-            if (tryStartAction(PKG_GEMINI, Intent.ACTION_ASSIST)) return;
+            if (tryStartGoogleVoiceOverlay(Intent.ACTION_VOICE_COMMAND)) return;
+            if (tryStartGoogleVoiceOverlay(Intent.ACTION_ASSIST)) return;
+        } else {
+            if (tryStartGoogleVoiceOverlay(Intent.ACTION_ASSIST)) return;
+            if (tryStartGoogleVoiceOverlay(Intent.ACTION_VOICE_COMMAND)) return;
         }
+
+        // Fallback 3: Launch standalone Gemini App if Google App overlay is unavailable
+        PackageManager pm = getPackageManager();
         Intent geminiLaunch = pm.getLaunchIntentForPackage(PKG_GEMINI);
         if (geminiLaunch != null) {
             geminiLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -35,39 +43,25 @@ public class GeminiVoiceBridgeActivity extends Activity {
                 startActivity(geminiLaunch);
                 return;
             } catch (Exception e) {
-                Log.w(TAG, "Failed to launch Gemini package", e);
+                Log.w(TAG, "Failed to launch standalone Gemini app", e);
             }
         }
 
-        // 2. Fallback to Google App voice assistant
-        if (tryStartAction(PKG_GOOGLE_APP, Intent.ACTION_VOICE_COMMAND)) return;
-        if (tryStartAction(PKG_GOOGLE_APP, Intent.ACTION_ASSIST)) return;
-
-        Intent googleLaunch = pm.getLaunchIntentForPackage(PKG_GOOGLE_APP);
-        if (googleLaunch != null) {
-            googleLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(googleLaunch);
-                return;
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to launch Google App", e);
-            }
-        }
-
-        Toast.makeText(this, "找不到 Gemini 或 Google 語音助理應用程式", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "找不到 Google 數位助理或 Gemini 應用程式", Toast.LENGTH_SHORT).show();
     }
 
-    private boolean tryStartAction(String pkg, String action) {
+    private boolean tryStartGoogleVoiceOverlay(String action) {
         try {
             Intent intent = new Intent(action);
-            intent.setPackage(pkg);
+            intent.setPackage(PKG_GOOGLE_APP);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            intent.putExtra(EXTRA_ASSIST_HINT_KEYBOARD, false);
             if (intent.resolveActivity(getPackageManager()) != null) {
                 startActivity(intent);
                 return true;
             }
         } catch (Exception e) {
-            Log.w(TAG, "tryStartAction failed for " + pkg + " / " + action, e);
+            Log.w(TAG, "tryStartGoogleVoiceOverlay failed for action=" + action, e);
         }
         return false;
     }

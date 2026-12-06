@@ -10,7 +10,7 @@
 
 ---
 
-## 核心功能（v1.2.0）
+## 核心功能（v1.2.1）
 
 ### 分頁 1：開機序列啟動
 - **直向 / 橫向自適應介面**：
@@ -22,7 +22,7 @@
   - 每個項目可獨立設定「啟動前延遲秒數」（支援 `-` / `+` 微調或點擊數字直接輸入）。
 - **系統與媒體控制動作（可與 App 混排）**：
   - **設定媒體音量**：支援 `0% ~ 100%` 設定，透過 `AudioManager` 套用 `STREAM_MUSIC`。
-  - **媒體播放控制**：支援發送播放、暫停、下一首、上一首媒體按鍵事件。
+  - **媒體播放控制**：支援發送播放、暫停、下一首、上一首，並可指定接收按鍵的目標播放器（預設「自動鎖定前一個啟動的 App」、亦可指定特定 App 或全域發送），透過定向 `ACTION_MEDIA_BUTTON` 廣播與 `dispatchMediaKeyEvent` 雙重觸發，避免被背景 Spotify 搶走焦點。
   - **播放指定歌單 / 關鍵字**：透過 `INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH` 帶入搜尋關鍵字，並可指定目標播放器或交由系統預設。
 - **雙重觸發與 FYT 防殺保活**：
   - 支援系統 `BOOT_COMPLETED` 廣播與主畫面開啟 3 秒倒數觸發（附帶取消按鈕）。
@@ -35,7 +35,7 @@
 - **藍牙自動開啟與斷線重連**：
   - 可指定已配對藍牙裝置（如手機），開機或偵測到 `ACTION_ACL_DISCONNECTED` 時自動開啟藍牙並重連 `A2DP` / `Headset`。
 - **方控語音鍵轉發 Gemini 助理**：
-  - 透明無介面轉發 `GeminiVoiceBridgeActivity`，優先拉起獨立版 Gemini（`com.google.android.apps.bard`，支援標準開啟或直接進入語音對話模式），失敗則退回 Google 語音。
+  - 透明無介面轉發 `GeminiVoiceBridgeActivity`，優先透過 `com.google.android.googlequicksearchbox` 喚起新版 Google / Gemini 底部語音助理聆聽浮層（Overlay）並強制關閉鍵盤輸入提示，同時防止預設助理自我攔截造成死循環；若失敗則退回獨立版 Gemini App。
   - 支援系統預設數位助理攔截（`ASSIST` / `VOICE_COMMAND`），並提供獨立桌面捷徑「**啟動 Gemini 語音**」供方易通方向盤按鍵學習綁定。
 - **設定檔備份與還原（JSON）**：
   - 透過 Android SAF 匯出 / 匯入完整設定檔（`FYT-AutoStart-Backup-YYYYMMDD.json`），匯入前自動驗證格式避免覆蓋損毀。
