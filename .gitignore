@@ -1,0 +1,26 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+out/
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+captures/
+.navigation/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys
+*.keystore
+*.jks
+
+# Local release archive (uploaded to GitHub Releases)
+releases/
