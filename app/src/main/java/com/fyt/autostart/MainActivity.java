@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CountDownTimer;
@@ -19,6 +20,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -37,6 +39,8 @@ import java.util.List;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
+
+    private static boolean hasAutoTriggeredThisSession = false;
 
     private LinearLayout layoutCountdownBanner;
     private TextView tvCountdownText;
@@ -60,7 +64,21 @@ public class MainActivity extends AppCompatActivity {
         initViews();
         loadDataAndSetupQueue();
         setupListeners();
-        maybeStartAutoLaunchCountdown();
+
+        // Only auto-trigger on fresh launch (savedInstanceState == null) and once per process session
+        if (savedInstanceState == null && !hasAutoTriggeredThisSession) {
+            maybeStartAutoLaunchCountdown();
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Re-bind RecyclerView so portrait/landscape item_launch_app.xml is re-inflated cleanly
+        if (rvLaunchQueue != null && queueAdapter != null) {
+            rvLaunchQueue.getRecycledViewPool().clear();
+            rvLaunchQueue.setAdapter(queueAdapter);
+        }
     }
 
     @Override
@@ -158,10 +176,15 @@ public class MainActivity extends AppCompatActivity {
             showAppPickerDialog();
         });
 
+        findViewById(R.id.btnAddControl).setOnClickListener(v -> {
+            cancelAutoLaunchCountdown();
+            showControlActionPickerDialog();
+        });
+
         findViewById(R.id.btnTestLaunch).setOnClickListener(v -> {
             cancelAutoLaunchCountdown();
             if (launchQueue.isEmpty()) {
-                Toast.makeText(this, "請先加入至少一個應用程式", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "請先加入至少一個項目", Toast.LENGTH_SHORT).show();
                 return;
             }
             triggerSequentialService("manual_test");
@@ -183,6 +206,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        hasAutoTriggeredThisSession = true;
         layoutCountdownBanner.setVisibility(View.VISIBLE);
         autoLaunchTimer = new CountDownTimer(3000, 1000) {
             @Override
@@ -214,6 +238,13 @@ public class MainActivity extends AppCompatActivity {
         serviceIntent.setAction(SequentialLaunchService.ACTION_START_SEQUENCE);
         serviceIntent.putExtra(SequentialLaunchService.EXTRA_TRIGGER_SOURCE, source);
         ContextCompat.startForegroundService(this, serviceIntent);
+    }
+
+    private void appendQueueItem(LaunchItem item) {
+        launchQueue.add(item);
+        PrefsManager.saveLaunchQueue(this, launchQueue);
+        queueAdapter.notifyItemInserted(launchQueue.size() - 1);
+        updateQueueHeaderAndEmptyState();
     }
 
     private void updateQueueHeaderAndEmptyState() {
@@ -285,15 +316,13 @@ public class MainActivity extends AppCompatActivity {
         List<AppPickerAdapter.AppEntry> installedApps = loadLaunchableApps();
         Set<String> addedPackages = new HashSet<>();
         for (LaunchItem item : launchQueue) {
-            addedPackages.add(item.getPackageName());
+            if (LaunchItem.TYPE_APP.equals(item.getType())) {
+                addedPackages.add(item.getPackageName());
+            }
         }
 
-        AppPickerAdapter pickerAdapter = new AppPickerAdapter(this, installedApps, addedPackages, entry -> {
-            launchQueue.add(new LaunchItem(entry.packageName, entry.appName, 5));
-            PrefsManager.saveLaunchQueue(MainActivity.this, launchQueue);
-            queueAdapter.notifyItemInserted(launchQueue.size() - 1);
-            updateQueueHeaderAndEmptyState();
-        });
+        AppPickerAdapter pickerAdapter = new AppPickerAdapter(this, installedApps, addedPackages, entry ->
+                appendQueueItem(LaunchItem.createApp(entry.packageName, entry.appName, 5)));
 
         rvPicker.setLayoutManager(new LinearLayoutManager(this));
         rvPicker.setAdapter(pickerAdapter);
@@ -318,6 +347,165 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("選擇要加入的應用程式")
                 .setView(dialogView)
                 .setPositiveButton("完成", null)
+                .show();
+    }
+
+    private void showControlActionPickerDialog() {
+        String[] options = new String[]{
+                "設定媒體音量 (0% ~ 100%)",
+                "媒體播放控制 (播放 / 暫停 / 下一首 / 上一首)",
+                "播放指定歌單 / 關鍵字"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("選擇要加入的控制動作")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        showVolumeConfigDialog();
+                    } else if (which == 1) {
+                        showMediaKeyConfigDialog();
+                    } else if (which == 2) {
+                        showPlaylistSearchConfigDialog();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showVolumeConfigDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad / 2);
+
+        TextView tvPercent = new TextView(this);
+        tvPercent.setTextSize(16f);
+        tvPercent.setText("媒體音量：50%");
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(100);
+        seekBar.setProgress(50);
+        seekBar.setPadding(0, pad / 2, 0, pad / 2);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                tvPercent.setText("媒體音量：" + progress + "%");
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+
+        container.addView(tvPercent);
+        container.addView(seekBar);
+
+        new AlertDialog.Builder(this)
+                .setTitle("設定媒體音量")
+                .setView(container)
+                .setPositiveButton("加入序列", (d, w) ->
+                        appendQueueItem(LaunchItem.createVolume(seekBar.getProgress(), 2)))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showMediaKeyConfigDialog() {
+        final String[] labels = new String[]{
+                "播放 (Play)",
+                "暫停 (Pause)",
+                "下一首 (Next)",
+                "上一首 (Previous)"
+        };
+        final String[] actions = new String[]{
+                LaunchItem.MEDIA_PLAY,
+                LaunchItem.MEDIA_PAUSE,
+                LaunchItem.MEDIA_NEXT,
+                LaunchItem.MEDIA_PREVIOUS
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("選擇媒體播放控制動作")
+                .setItems(labels, (dialog, which) ->
+                        appendQueueItem(LaunchItem.createMediaKey(actions[which], 2)))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showPlaylistSearchConfigDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad / 2);
+
+        TextView tvQueryLabel = new TextView(this);
+        tvQueryLabel.setText("歌單名稱或搜尋關鍵字：");
+        EditText etQuery = new EditText(this);
+        etQuery.setHint("例如：我喜歡的音樂、周杰倫");
+        etQuery.setSingleLine(true);
+
+        TextView tvPlayerLabel = new TextView(this);
+        tvPlayerLabel.setText("目標播放器：");
+        tvPlayerLabel.setPadding(0, pad, 0, 4);
+
+        final String[] selectedPkg = new String[]{""};
+        final String[] selectedName = new String[]{""};
+
+        Button btnPickPlayer = new Button(this);
+        btnPickPlayer.setText("系統預設（點擊指定 App）");
+        btnPickPlayer.setOnClickListener(v -> showSinglePlayerPickerDialog((pkg, name) -> {
+            selectedPkg[0] = pkg;
+            selectedName[0] = name;
+            if (pkg.isEmpty()) {
+                btnPickPlayer.setText("系統預設（點擊指定 App）");
+            } else {
+                btnPickPlayer.setText(name + " (" + pkg + ")");
+            }
+        }));
+
+        container.addView(tvQueryLabel);
+        container.addView(etQuery);
+        container.addView(tvPlayerLabel);
+        container.addView(btnPickPlayer);
+
+        new AlertDialog.Builder(this)
+                .setTitle("播放指定歌單 / 關鍵字")
+                .setView(container)
+                .setPositiveButton("加入序列", (d, w) -> {
+                    String query = etQuery.getText().toString().trim();
+                    if (query.isEmpty()) {
+                        Toast.makeText(this, "請輸入歌單名稱或關鍵字", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    appendQueueItem(LaunchItem.createPlaylistSearch(
+                            query, selectedPkg[0], selectedName[0], 2));
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private interface PlayerSelectedCallback {
+        void onSelected(String pkg, String name);
+    }
+
+    private void showSinglePlayerPickerDialog(PlayerSelectedCallback callback) {
+        List<AppPickerAdapter.AppEntry> apps = loadLaunchableApps();
+        String[] labels = new String[apps.size() + 1];
+        labels[0] = "系統預設（不指定播放器）";
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i + 1] = apps.get(i).appName + " (" + apps.get(i).packageName + ")";
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("選擇目標播放器")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == 0) {
+                        callback.onSelected("", "");
+                    } else {
+                        AppPickerAdapter.AppEntry entry = apps.get(which - 1);
+                        callback.onSelected(entry.packageName, entry.appName);
+                    }
+                })
+                .setNegativeButton("取消", null)
                 .show();
     }
 

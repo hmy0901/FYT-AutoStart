@@ -45,11 +45,36 @@ public final class PrefsManager {
             JSONArray array = new JSONArray(json);
             for (int i = 0; i < array.length(); i++) {
                 JSONObject obj = array.getJSONObject(i);
-                String pkg = obj.optString("packageName", "");
-                String name = obj.optString("appName", pkg);
+                // Backward compatibility: v1.0.0 entries omit "type" -> default to TYPE_APP
+                String type = obj.optString("type", LaunchItem.TYPE_APP);
                 int delay = obj.optInt("delaySeconds", 5);
-                if (!pkg.isEmpty()) {
-                    items.add(new LaunchItem(pkg, name, delay));
+
+                switch (type) {
+                    case LaunchItem.TYPE_VOLUME:
+                        items.add(LaunchItem.createVolume(obj.optInt("volumePercent", 50), delay));
+                        break;
+                    case LaunchItem.TYPE_MEDIA_KEY:
+                        items.add(LaunchItem.createMediaKey(
+                                obj.optString("mediaAction", LaunchItem.MEDIA_PLAY), delay));
+                        break;
+                    case LaunchItem.TYPE_PLAYLIST_SEARCH:
+                        String query = obj.optString("searchQuery", "");
+                        if (!query.isEmpty()) {
+                            items.add(LaunchItem.createPlaylistSearch(
+                                    query,
+                                    obj.optString("targetPackage", ""),
+                                    obj.optString("targetAppName", ""),
+                                    delay));
+                        }
+                        break;
+                    case LaunchItem.TYPE_APP:
+                    default:
+                        String pkg = obj.optString("packageName", "");
+                        String name = obj.optString("appName", pkg);
+                        if (!pkg.isEmpty()) {
+                            items.add(LaunchItem.createApp(pkg, name, delay));
+                        }
+                        break;
                 }
             }
         } catch (JSONException ignored) {
@@ -62,9 +87,15 @@ public final class PrefsManager {
         for (LaunchItem item : items) {
             try {
                 JSONObject obj = new JSONObject();
+                obj.put("type", item.getType());
+                obj.put("delaySeconds", item.getDelaySeconds());
                 obj.put("packageName", item.getPackageName());
                 obj.put("appName", item.getAppName());
-                obj.put("delaySeconds", item.getDelaySeconds());
+                obj.put("volumePercent", item.getVolumePercent());
+                obj.put("mediaAction", item.getMediaAction());
+                obj.put("searchQuery", item.getSearchQuery());
+                obj.put("targetPackage", item.getTargetPackage());
+                obj.put("targetAppName", item.getTargetAppName());
                 array.put(obj);
             } catch (JSONException ignored) {
             }

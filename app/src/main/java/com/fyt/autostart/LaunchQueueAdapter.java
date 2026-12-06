@@ -48,16 +48,11 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         LaunchItem item = items.get(position);
         holder.tvOrder.setText(String.valueOf(position + 1));
-        holder.tvAppName.setText(item.getAppName());
-        holder.tvPackageName.setText(item.getPackageName());
+        holder.tvAppName.setText(item.getDisplayTitle());
+        holder.tvPackageName.setText(item.getDisplaySubtitle());
         holder.tvDelaySeconds.setText(item.getDelaySeconds() + " 秒");
 
-        try {
-            Drawable icon = pm.getApplicationIcon(item.getPackageName());
-            holder.ivAppIcon.setImageDrawable(icon);
-        } catch (PackageManager.NameNotFoundException e) {
-            holder.ivAppIcon.setImageResource(android.R.drawable.sym_def_app_icon);
-        }
+        bindItemIcon(holder.ivAppIcon, item);
 
         holder.btnMoveUp.setEnabled(position > 0);
         holder.btnMoveUp.setAlpha(position > 0 ? 1.0f : 0.35f);
@@ -122,6 +117,37 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
         });
     }
 
+    private void bindItemIcon(ImageView ivIcon, LaunchItem item) {
+        switch (item.getType()) {
+            case LaunchItem.TYPE_VOLUME:
+                ivIcon.setImageResource(R.drawable.ic_action_volume);
+                break;
+            case LaunchItem.TYPE_MEDIA_KEY:
+                ivIcon.setImageResource(R.drawable.ic_action_media);
+                break;
+            case LaunchItem.TYPE_PLAYLIST_SEARCH:
+                if (!item.getTargetPackage().isEmpty()) {
+                    try {
+                        Drawable icon = pm.getApplicationIcon(item.getTargetPackage());
+                        ivIcon.setImageDrawable(icon);
+                        return;
+                    } catch (PackageManager.NameNotFoundException ignored) {
+                    }
+                }
+                ivIcon.setImageResource(R.drawable.ic_action_playlist);
+                break;
+            case LaunchItem.TYPE_APP:
+            default:
+                try {
+                    Drawable icon = pm.getApplicationIcon(item.getPackageName());
+                    ivIcon.setImageDrawable(icon);
+                } catch (PackageManager.NameNotFoundException e) {
+                    ivIcon.setImageResource(android.R.drawable.sym_def_app_icon);
+                }
+                break;
+        }
+    }
+
     private void showDelayInputDialog(int position) {
         LaunchItem item = items.get(position);
         EditText input = new EditText(context);
@@ -130,7 +156,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
         input.setSelection(input.getText().length());
 
         new AlertDialog.Builder(context)
-                .setTitle("設定「" + item.getAppName() + "」延遲秒數")
+                .setTitle("設定「" + item.getDisplayTitle() + "」延遲秒數")
                 .setView(input)
                 .setPositiveButton("確定", (dialog, which) -> {
                     try {
