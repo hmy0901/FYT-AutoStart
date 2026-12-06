@@ -17,4 +17,6 @@
     <string name="perm_missing">✗ 未授權（點擊開啟）</string>
     <string name="notif_channel_name">開機序列啟動保活服務</string>
     <string name="notif_channel_desc">用於在背景依序延遲啟動應用程式並維持服務存活</string>
+    <string name="accessibility_assist_label">FYT 語音助理浮層觸發</string>
+    <string name="accessibility_assist_desc">僅用於模擬系統級 OK Google / 數位助理指令（GLOBAL_ACTION_ASSIST）彈出語音收音浮層，不讀取任何螢幕內容或鍵盤輸入。</string>
 </resources>

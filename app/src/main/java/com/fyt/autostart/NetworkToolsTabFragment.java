@@ -56,6 +56,7 @@ public class NetworkToolsTabFragment extends Fragment {
     private TextView tvBtTargetDevice;
 
     private SwitchCompat switchGeminiDirectMode;
+    private TextView tvA11yAssistStatus;
 
     private TextView tvCurrentVersion;
     private SwitchCompat switchAutoCheckUpdate;
@@ -111,6 +112,7 @@ public class NetworkToolsTabFragment extends Fragment {
         tvBtTargetDevice = view.findViewById(R.id.tvBtTargetDevice);
 
         switchGeminiDirectMode = view.findViewById(R.id.switchGeminiDirectMode);
+        tvA11yAssistStatus = view.findViewById(R.id.tvA11yAssistStatus);
 
         tvCurrentVersion = view.findViewById(R.id.tvCurrentVersion);
         switchAutoCheckUpdate = view.findViewById(R.id.switchAutoCheckUpdate);
@@ -134,6 +136,7 @@ public class NetworkToolsTabFragment extends Fragment {
     public void onResume() {
         super.onResume();
         updateLocationStatus();
+        updateA11yAssistStatus();
     }
 
     public void reloadFromPrefs() {
@@ -205,6 +208,9 @@ public class NetworkToolsTabFragment extends Fragment {
 
         view.findViewById(R.id.btnPickBtDevice).setOnClickListener(v -> showPairedBluetoothPicker());
 
+        view.findViewById(R.id.cardA11yAssistPerm).setOnClickListener(v -> openAccessibilitySettings());
+        view.findViewById(R.id.btnGrantA11yAssist).setOnClickListener(v -> openAccessibilitySettings());
+
         view.findViewById(R.id.btnOpenAssistSettings).setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
@@ -247,6 +253,30 @@ public class NetworkToolsTabFragment extends Fragment {
         } else {
             tvLocationStatus.setText("✗ 未授權（點擊一鍵授權）");
             tvLocationStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_amber));
+        }
+    }
+
+    private void updateA11yAssistStatus() {
+        Context ctx = getContext();
+        if (ctx == null || tvA11yAssistStatus == null) return;
+        boolean enabled = AssistTriggerAccessibilityService.isServiceEnabled(ctx);
+        if (enabled) {
+            tvA11yAssistStatus.setText("✓ 已開啟（可模擬 OK Google 語音浮層）");
+            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_green));
+        } else {
+            tvA11yAssistStatus.setText("✗ 未開啟（點擊前往授權）");
+            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_amber));
+        }
+    }
+
+    private void openAccessibilitySettings() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            Toast.makeText(ctx, "請於已安裝服務中開啟「FYT 語音助理浮層觸發」", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(ctx, "無法開啟無障礙設定頁面", Toast.LENGTH_SHORT).show();
         }
     }
 

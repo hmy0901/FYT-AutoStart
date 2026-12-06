@@ -10,7 +10,7 @@
 
 ---
 
-## 核心功能（v1.2.2）
+## 核心功能（v1.2.3）
 
 ### 分頁 1：開機序列啟動
 - **直向 / 橫向自適應介面**：
@@ -34,8 +34,9 @@
   - 透過 `ConnectivityManager.NetworkCallback` 與 `NETWORK_STATE_CHANGED_ACTION`（含 2.5 秒防抖動冷卻），開機未連線或斷線時自動啟用 Wi-Fi 並依序切換至下一組可用熱點。
 - **藍牙自動開啟與斷線重連**：
   - 可指定已配對藍牙裝置（如手機），開機或偵測到 `ACTION_ACL_DISCONNECTED` 時自動開啟藍牙並重連 `A2DP` / `Headset`。
-- **方控語音鍵轉發 Gemini 助理**：
-  - 透明無介面轉發 `GeminiVoiceBridgeActivity`，採用四階梯明確元件備援鏈：依序嘗試直連 Gemini 助理入口（`AssistantEntryPointActivity`）、Google 官方語音浮層（`VoiceSearchActivity`，相容 S25 Ultra 與 Android 10 車機）、開啟 Gemini 主程式，最後於非預設助理時才退回 `ACTION_ASSIST` 並附帶防自我迴圈保護與失敗提示。
+- **方控語音鍵轉發 Gemini 助理（模擬系統級 OK Google 浮層）**：
+  - 新增極簡無障礙服務 `AssistTriggerAccessibilityService`（`canRetrieveWindowContent="false"`，零耗電、不讀取螢幕內容），呼叫 `performGlobalAction(GLOBAL_ACTION_ASSIST)` 模擬系統級 OK Google 指令直接彈出底部語音收音浮層。
+  - 未開啟無障礙時，`GeminiVoiceBridgeActivity` 自動查詢外部 `ACTION_VOICE_ASSIST` / `ACTION_ASSIST` 元件（主動排除本 App 防止自我迴圈）並優先喚起 `com.google.android.googlequicksearchbox` 語音浮層。
   - 支援系統預設數位助理攔截（`ASSIST` / `VOICE_COMMAND`），並提供獨立桌面捷徑「**啟動 Gemini 語音**」供方易通方向盤按鍵學習綁定。
 - **設定檔備份與還原（JSON）**：
   - 透過 Android SAF 匯出 / 匯入完整設定檔（`FYT-AutoStart-Backup-YYYYMMDD.json`），匯入前自動驗證格式避免覆蓋損毀。
