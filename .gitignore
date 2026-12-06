@@ -21,6 +21,7 @@ captures/
 # Signing keys
 *.keystore
 *.jks
+keystore/
 
 # Local release archive (uploaded to GitHub Releases)
 releases/

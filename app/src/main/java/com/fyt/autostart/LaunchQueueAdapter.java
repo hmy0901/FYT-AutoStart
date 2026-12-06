@@ -23,6 +23,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
 
     public interface QueueChangeListener {
         void onQueueChanged();
+        void onEditItem(int position);
     }
 
     private final Context context;
@@ -83,6 +84,13 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
             int pos = holder.getBindingAdapterPosition();
             if (pos != RecyclerView.NO_POSITION) {
                 showDelayInputDialog(pos);
+            }
+        });
+
+        holder.btnEdit.setOnClickListener(v -> {
+            int pos = holder.getBindingAdapterPosition();
+            if (pos != RecyclerView.NO_POSITION) {
+                listener.onEditItem(pos);
             }
         });
 
@@ -182,7 +190,6 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
             }
         }
         notifyItemMoved(fromPosition, toPosition);
-        listener.onQueueChanged();
     }
 
     public void refreshOrderBadges() {
@@ -202,6 +209,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
         final Button btnDelayMinus;
         final TextView tvDelaySeconds;
         final Button btnDelayPlus;
+        final Button btnEdit;
         final Button btnMoveUp;
         final Button btnMoveDown;
         final Button btnRemove;
@@ -215,6 +223,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
             btnDelayMinus = itemView.findViewById(R.id.btnDelayMinus);
             tvDelaySeconds = itemView.findViewById(R.id.tvDelaySeconds);
             btnDelayPlus = itemView.findViewById(R.id.btnDelayPlus);
+            btnEdit = itemView.findViewById(R.id.btnEdit);
             btnMoveUp = itemView.findViewById(R.id.btnMoveUp);
             btnMoveDown = itemView.findViewById(R.id.btnMoveDown);
             btnRemove = itemView.findViewById(R.id.btnRemove);

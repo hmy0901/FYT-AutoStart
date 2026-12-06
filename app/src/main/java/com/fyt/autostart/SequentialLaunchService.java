@@ -1,15 +1,29 @@
 package com.fyt.autostart;
 
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiConfiguration;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -20,9 +34,11 @@ import android.provider.MediaStore;
 import android.util.Log;
 import android.view.KeyEvent;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -30,9 +46,13 @@ public class SequentialLaunchService extends Service {
     private static final String TAG = "SequentialLaunchSvc";
     private static final String CHANNEL_ID = "fyt_autostart_channel";
     private static final int NOTIFICATION_ID = 1001;
+    private static final int UPDATE_NOTIFICATION_ID = 1002;
+    private static final long WIFI_DEBOUNCE_MS = 2500L;
 
     public static final String ACTION_START_SEQUENCE = "com.fyt.autostart.ACTION_START_SEQUENCE";
     public static final String ACTION_STOP_SERVICE = "com.fyt.autostart.ACTION_STOP_SERVICE";
+    public static final String ACTION_TEST_WIFI = "com.fyt.autostart.ACTION_TEST_WIFI";
+    public static final String ACTION_TEST_BT = "com.fyt.autostart.ACTION_TEST_BT";
     public static final String EXTRA_TRIGGER_SOURCE = "trigger_source";
 
     private static final AtomicBoolean isSequenceRunning = new AtomicBoolean(false);
@@ -40,6 +60,14 @@ public class SequentialLaunchService extends Service {
     private Handler mainHandler;
     private PowerManager.WakeLock wakeLock;
     private NotificationManager notificationManager;
+
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback wifiNetworkCallback;
+    private BroadcastReceiver systemEventReceiver;
+
+    private final Runnable wifiReconnectRunnable = () -> attemptWifiPriorityConnect(false);
+    private int wifiFailoverOffset = 0;
+    private boolean hasCheckedOtaThisSession = false;
 
     public static boolean isSequenceRunning() {
         return isSequenceRunning.get();
@@ -52,6 +80,7 @@ public class SequentialLaunchService extends Service {
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification("FYT 開機保活服務運行中"));
+        registerNetworkAndBluetoothMonitors();
     }
 
     @Override
@@ -65,16 +94,38 @@ public class SequentialLaunchService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (intent != null && ACTION_TEST_WIFI.equals(intent.getAction())) {
+            wifiFailoverOffset = 0;
+            attemptWifiPriorityConnect(true);
+            return START_STICKY;
+        }
+
+        if (intent != null && ACTION_TEST_BT.equals(intent.getAction())) {
+            attemptBluetoothReconnect();
+            return START_STICKY;
+        }
+
         if (intent != null && ACTION_START_SEQUENCE.equals(intent.getAction())) {
             String source = intent.getStringExtra(EXTRA_TRIGGER_SOURCE);
             Log.i(TAG, "Starting sequential launch from source: " + source);
             startLaunchSequence();
+
+            if ("boot".equals(source)) {
+                if (PrefsManager.isWifiGuardEnabled(this) && PrefsManager.isWifiBootConnectEnabled(this)) {
+                    scheduleWifiReconnectDebounced();
+                }
+                if (PrefsManager.isBluetoothAutoReconnectEnabled(this)) {
+                    mainHandler.postDelayed(this::attemptBluetoothReconnect, 3000L);
+                }
+            }
         } else {
             updateNotification("FYT 開機保活服務已自動重建並維持運行");
         }
 
         return START_STICKY;
     }
+
+    // region Sequential Launcher
 
     private void startLaunchSequence() {
         cancelPendingSequence();
@@ -175,9 +226,7 @@ public class SequentialLaunchService extends Service {
     private void sendMediaKey(String mediaAction) {
         try {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) {
-                return;
-            }
+            if (am == null) return;
             int keyCode;
             switch (mediaAction) {
                 case LaunchItem.MEDIA_PAUSE:
@@ -245,6 +294,230 @@ public class SequentialLaunchService extends Service {
         releaseWakeLock();
     }
 
+    // endregion
+
+    // region Wi-Fi Priority Guard & Bluetooth Auto-Reconnect & OTA Check
+
+    private void registerNetworkAndBluetoothMonitors() {
+        connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivityManager != null) {
+            NetworkRequest wifiRequest = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            wifiNetworkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    wifiFailoverOffset = 0;
+                    if (!hasCheckedOtaThisSession && PrefsManager.isAutoCheckUpdateEnabled(SequentialLaunchService.this)) {
+                        hasCheckedOtaThisSession = true;
+                        mainHandler.postDelayed(() -> runSilentOtaCheck(), 10_000L);
+                    }
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    if (PrefsManager.isWifiGuardEnabled(SequentialLaunchService.this)) {
+                        wifiFailoverOffset++;
+                        scheduleWifiReconnectDebounced();
+                    }
+                }
+            };
+            try {
+                connectivityManager.registerNetworkCallback(wifiRequest, wifiNetworkCallback);
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to register NetworkCallback", e);
+            }
+        }
+
+        systemEventReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) return;
+                String action = intent.getAction();
+                if (WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)) {
+                    if (!PrefsManager.isWifiGuardEnabled(context)) return;
+                    NetworkInfo info = intent.getParcelableExtra(WifiManager.EXTRA_NETWORK_INFO);
+                    if (info != null && info.getDetailedState() == NetworkInfo.DetailedState.DISCONNECTED) {
+                        scheduleWifiReconnectDebounced();
+                    }
+                } else if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) {
+                    if (!PrefsManager.isBluetoothAutoReconnectEnabled(context)) return;
+                    BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    String targetAddr = PrefsManager.getBluetoothTargetAddress(context);
+                    if (device != null && !targetAddr.isEmpty() && targetAddr.equalsIgnoreCase(device.getAddress())) {
+                        mainHandler.postDelayed(() -> attemptBluetoothReconnect(), 2500L);
+                    }
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        registerReceiver(systemEventReceiver, filter);
+    }
+
+    private void scheduleWifiReconnectDebounced() {
+        mainHandler.removeCallbacks(wifiReconnectRunnable);
+        mainHandler.postDelayed(wifiReconnectRunnable, WIFI_DEBOUNCE_MS);
+    }
+
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private void attemptWifiPriorityConnect(boolean forceTest) {
+        try {
+            List<String> ssidList = PrefsManager.getWifiSsidList(this);
+            if (ssidList.isEmpty()) return;
+
+            WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifiManager == null) return;
+
+            if (!wifiManager.isWifiEnabled()) {
+                wifiManager.setWifiEnabled(true);
+            }
+
+            if (!forceTest) {
+                WifiInfo current = wifiManager.getConnectionInfo();
+                if (current != null && current.getNetworkId() != -1) {
+                    String currentSsid = stripQuotes(current.getSSID());
+                    if (ssidList.contains(currentSsid)) {
+                        Log.d(TAG, "Already connected to priority Wi-Fi: " + currentSsid);
+                        return;
+                    }
+                }
+            }
+
+            List<WifiConfiguration> configured = wifiManager.getConfiguredNetworks();
+            if (configured == null || configured.isEmpty()) {
+                Log.w(TAG, "No configured Wi-Fi networks available (check Location permission on Android 10)");
+                return;
+            }
+
+            int count = ssidList.size();
+            for (int i = 0; i < count; i++) {
+                String targetSsid = ssidList.get((i + wifiFailoverOffset) % count);
+                for (WifiConfiguration cfg : configured) {
+                    if (cfg.SSID != null && stripQuotes(cfg.SSID).equals(targetSsid)) {
+                        boolean enabled = wifiManager.enableNetwork(cfg.networkId, true);
+                        boolean reconnected = wifiManager.reconnect();
+                        Log.i(TAG, "Failover connecting to SSID: " + targetSsid
+                                + " (netId=" + cfg.networkId + ", enabled=" + enabled + ", reconnect=" + reconnected + ")");
+                        updateNotification("Wi-Fi 守護：嘗試連線至 " + targetSsid);
+                        return;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "attemptWifiPriorityConnect failed", e);
+        }
+    }
+
+    private static String stripQuotes(String ssid) {
+        if (ssid == null) return "";
+        if (ssid.startsWith("\"") && ssid.endsWith("\"") && ssid.length() >= 2) {
+            return ssid.substring(1, ssid.length() - 1);
+        }
+        return ssid;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void attemptBluetoothReconnect() {
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) return;
+            if (!adapter.isEnabled()) {
+                adapter.enable();
+                mainHandler.postDelayed(this::connectBluetoothProfiles, 2500L);
+            } else {
+                connectBluetoothProfiles();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "attemptBluetoothReconnect failed", e);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void connectBluetoothProfiles() {
+        try {
+            String targetAddress = PrefsManager.getBluetoothTargetAddress(this);
+            if (targetAddress.isEmpty()) return;
+
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null || !adapter.isEnabled()) return;
+
+            BluetoothDevice targetDevice = adapter.getRemoteDevice(targetAddress);
+            if (targetDevice == null) return;
+
+            connectProfile(adapter, targetDevice, BluetoothProfile.A2DP);
+            connectProfile(adapter, targetDevice, BluetoothProfile.HEADSET);
+        } catch (Exception e) {
+            Log.e(TAG, "connectBluetoothProfiles failed", e);
+        }
+    }
+
+    private void connectProfile(BluetoothAdapter adapter, BluetoothDevice device, int profileType) {
+        adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
+            @Override
+            public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                try {
+                    Method connectMethod = proxy.getClass().getMethod("connect", BluetoothDevice.class);
+                    connectMethod.setAccessible(true);
+                    connectMethod.invoke(proxy, device);
+                    Log.i(TAG, "Triggered Bluetooth profile " + profile + " connect for " + device.getAddress());
+                } catch (Exception e) {
+                    Log.w(TAG, "Bluetooth profile connect failed for profile " + profile, e);
+                } finally {
+                    adapter.closeProfileProxy(profile, proxy);
+                }
+            }
+
+            @Override
+            public void onServiceDisconnected(int profile) {}
+        }, profileType);
+    }
+
+    private void runSilentOtaCheck() {
+        boolean includeBeta = PrefsManager.isIncludeBetaUpdatesEnabled(this);
+        GitHubUpdateManager.checkForUpdates(this, includeBeta, new GitHubUpdateManager.UpdateCheckCallback() {
+            @Override
+            public void onUpdateAvailable(GitHubUpdateManager.ReleaseInfo release) {
+                if (PrefsManager.isAutoDownloadInstallEnabled(SequentialLaunchService.this)) {
+                    GitHubUpdateManager.downloadAndInstall(SequentialLaunchService.this, release);
+                } else {
+                    showUpdateAvailableNotification(release);
+                }
+            }
+
+            @Override
+            public void onUpToDate(String currentVersion) {}
+
+            @Override
+            public void onError(String message) {}
+        });
+    }
+
+    private void showUpdateAvailableNotification(GitHubUpdateManager.ReleaseInfo release) {
+        if (notificationManager == null) return;
+        Intent openAppIntent = new Intent(this, MainActivity.class);
+        openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(
+                this, 2, openAppIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification notif = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_launch)
+                .setContentTitle("發現新版本 " + release.tagName)
+                .setContentText("點擊開啟 App 進行更新")
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+        notificationManager.notify(UPDATE_NOTIFICATION_ID, notif);
+    }
+
+    // endregion
+
+    // region WakeLock & Notification
+
     private void acquireWakeLock(long timeoutMs) {
         releaseWakeLock();
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -308,6 +581,18 @@ public class SequentialLaunchService extends Service {
     @Override
     public void onDestroy() {
         cancelPendingSequence();
+        if (connectivityManager != null && wifiNetworkCallback != null) {
+            try {
+                connectivityManager.unregisterNetworkCallback(wifiNetworkCallback);
+            } catch (Exception ignored) {
+            }
+        }
+        if (systemEventReceiver != null) {
+            try {
+                unregisterReceiver(systemEventReceiver);
+            } catch (Exception ignored) {
+            }
+        }
         super.onDestroy();
     }
 

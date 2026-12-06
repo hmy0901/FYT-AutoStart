@@ -1,13 +1,16 @@
 <resources>
     <string name="app_name">FYT 開機序列啟動</string>
     <string name="subtitle_fyt">方易通 L6315 / UIS7862 專用延遲啟動與防殺保活</string>
+    <string name="gemini_shortcut_label">啟動 Gemini 語音</string>
+    <string name="tab_launcher">開機序列啟動</string>
+    <string name="tab_network_tools">網路 / 語音與更新</string>
     <string name="auto_start_switch">開機自動執行序列</string>
     <string name="return_home_switch">啟動完畢後自動返回車機桌面</string>
     <string name="btn_add_app">＋ 加入 APP</string>
     <string name="btn_add_control">＋ 加入控制動作</string>
     <string name="btn_test_launch">▶ 立即測試序列啟動</string>
     <string name="btn_cancel_countdown">取消自動啟動</string>
-    <string name="empty_queue_hint">尚未加入任何應用程式\n請點擊「＋ 加入 App」選擇要開機延遲啟動的程式</string>
+    <string name="empty_queue_hint">尚未加入任何項目\n請點擊「＋ 加入 APP」或「＋ 加入控制動作」建立啟動序列</string>
     <string name="perm_overlay_title">懸浮窗權限（背景拉起必備）</string>
     <string name="perm_battery_title">忽略電池最佳化（防殺白名單）</string>
     <string name="perm_granted">✓ 已授權</string>
