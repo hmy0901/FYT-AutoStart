@@ -10,7 +10,7 @@
 
 ---
 
-## 核心功能（v1.2.1）
+## 核心功能（v1.2.2）
 
 ### 分頁 1：開機序列啟動
 - **直向 / 橫向自適應介面**：
@@ -35,7 +35,7 @@
 - **藍牙自動開啟與斷線重連**：
   - 可指定已配對藍牙裝置（如手機），開機或偵測到 `ACTION_ACL_DISCONNECTED` 時自動開啟藍牙並重連 `A2DP` / `Headset`。
 - **方控語音鍵轉發 Gemini 助理**：
-  - 透明無介面轉發 `GeminiVoiceBridgeActivity`，優先透過 `com.google.android.googlequicksearchbox` 喚起新版 Google / Gemini 底部語音助理聆聽浮層（Overlay）並強制關閉鍵盤輸入提示，同時防止預設助理自我攔截造成死循環；若失敗則退回獨立版 Gemini App。
+  - 透明無介面轉發 `GeminiVoiceBridgeActivity`，採用四階梯明確元件備援鏈：依序嘗試直連 Gemini 助理入口（`AssistantEntryPointActivity`）、Google 官方語音浮層（`VoiceSearchActivity`，相容 S25 Ultra 與 Android 10 車機）、開啟 Gemini 主程式，最後於非預設助理時才退回 `ACTION_ASSIST` 並附帶防自我迴圈保護與失敗提示。
   - 支援系統預設數位助理攔截（`ASSIST` / `VOICE_COMMAND`），並提供獨立桌面捷徑「**啟動 Gemini 語音**」供方易通方向盤按鍵學習綁定。
 - **設定檔備份與還原（JSON）**：
   - 透過 Android SAF 匯出 / 匯入完整設定檔（`FYT-AutoStart-Backup-YYYYMMDD.json`），匯入前自動驗證格式避免覆蓋損毀。
