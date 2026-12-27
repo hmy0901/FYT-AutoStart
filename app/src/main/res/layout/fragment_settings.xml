@@ -466,6 +466,13 @@
                             android:layout_weight="1"
                             android:text="GitHub 專案" />
                     </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenFytDiagnosticsFromSettings"
+                        style="@style/Widget.Fyt.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="開啟 FYT 原廠清理診斷（實車對照）" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

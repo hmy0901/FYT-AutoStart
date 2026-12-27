@@ -28,3 +28,8 @@ signing.properties
 
 # Local release archive (uploaded to GitHub Releases)
 releases/
+
+# Private local FYT diagnostics & user-consented read-only OEM APKs (NEVER commit)
+local-fyt-private/
+tools/fyt-diagnostics/output/
+*.fyt-diag-raw/

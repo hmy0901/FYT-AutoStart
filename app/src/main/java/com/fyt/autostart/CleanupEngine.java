@@ -21,6 +21,8 @@ public final class CleanupEngine {
         register(new NativeBackgroundCleanupBackend());
         register(new RecentsCleanupAccessibilityService.Backend());
         register(new ShizukuCleanupBackend());
+        // NOTE: FYT OEM backend is intentionally NOT registered until a physical FYT ROM's
+        // legal third-party cleanup interface and protection scope are verified with real evidence.
     }
 
     private CleanupEngine() {}
@@ -44,9 +46,16 @@ public final class CleanupEngine {
         } catch (Exception ignored) {
         }
 
+        FytOemEnvironmentInspector.DeviceSignals signals =
+                FytOemEnvironmentInspector.inspectDevice(context);
+        FytOemEnvironmentInspector.FytOemAssessment fytAssessment =
+                FytOemEnvironmentInspector.evaluate(signals);
+        boolean isCarHeadUnit = BackgroundCleanupPolicy.isLikelyCarHeadUnit(context)
+                || fytAssessment.isFytHeadUnitDetected;
+
         return new CleanupCapabilityEvaluator.DeviceEnvironment(
                 Build.VERSION.SDK_INT,
-                BackgroundCleanupPolicy.isLikelyCarHeadUnit(context),
+                isCarHeadUnit,
                 triggerSource,
                 lockedOrOff,
                 RecentsCleanupAccessibilityService.isEnabledInSettings(context),
@@ -54,7 +63,9 @@ public final class CleanupEngine {
                 ShizukuCleanupBackend.isShizukuInstalled(context),
                 ShizukuCleanupBackend.isBinderAlive(),
                 ShizukuCleanupBackend.isPermissionGranted(),
-                PrefsManager.isShizukuForceStopEnabled(context));
+                PrefsManager.isShizukuForceStopEnabled(context),
+                fytAssessment.status,
+                fytAssessment.romSummary);
     }
 
     public static CleanupCapabilityEvaluator.ResolutionResult resolveForDevice(
@@ -69,6 +80,7 @@ public final class CleanupEngine {
     public static CleanupMode.CleanupResult execute(Context context, CleanupMode.CleanupRequest request) {
         long wallStart = System.currentTimeMillis();
         long monoStart = SystemClock.elapsedRealtime();
+        String sessionId = CleanupMode.formatSessionId(request.sessionToken, wallStart);
 
         CleanupCapabilityEvaluator.DeviceEnvironment env =
                 inspectEnvironment(context, request.triggerSource);
@@ -77,21 +89,21 @@ public final class CleanupEngine {
 
         CleanupMode.CleanupResult result;
         if (!resolution.hasRunnableBackend()) {
-            CleanupMode.CleanupItemStatus itemStatus =
-                    resolution.status == CleanupMode.BackendStatus.PERMISSION_REQUIRED
-                            ? CleanupMode.CleanupItemStatus.PERMISSION_REQUIRED
-                            : CleanupMode.CleanupItemStatus.UNSUPPORTED;
+            CleanupMode.CleanupItemStatus itemStatus = mapUnavailableItemStatus(resolution.status);
             result = new CleanupMode.CleanupResult(
+                    sessionId,
                     wallStart,
                     request.triggerSource,
                     request.requestedMode,
                     "",
                     resolution.actionKind,
+                    CleanupMode.EFFECT_NONE,
                     request.scope,
                     resolution.status,
-                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0,
                     false, false,
                     SystemClock.elapsedRealtime() - monoStart,
+                    "未執行任何清理動作（狀態=" + resolution.status.name() + "）",
                     resolution.explanation,
                     "未執行清理動作；原始啟動序列仍會正常繼續。",
                     Collections.singletonList(new CleanupMode.CleanupItemResult(
@@ -99,14 +111,23 @@ public final class CleanupEngine {
         } else {
             CleanupMode.CleanupBackend backend = BACKENDS.get(resolution.resolvedBackendId);
             if (backend == null) {
+                CleanupMode.BackendStatus missingStatus = CleanupMode.FYT_OEM.equals(resolution.resolvedBackendId)
+                        ? CleanupMode.BackendStatus.OEM_INTERFACE_NOT_VERIFIED
+                        : CleanupMode.BackendStatus.UNSUPPORTED;
+                CleanupMode.CleanupItemStatus itemStatus = CleanupMode.FYT_OEM.equals(resolution.resolvedBackendId)
+                        ? CleanupMode.CleanupItemStatus.OEM_INTERFACE_NOT_VERIFIED
+                        : CleanupMode.CleanupItemStatus.UNSUPPORTED;
                 result = new CleanupMode.CleanupResult(
-                        wallStart, request.triggerSource, request.requestedMode,
-                        resolution.resolvedBackendId, CleanupMode.ACTION_KIND_NONE,
-                        request.scope, CleanupMode.BackendStatus.UNSUPPORTED,
-                        0, 0, 0, 0, 0, 1, false, false,
+                        sessionId, wallStart, request.triggerSource, request.requestedMode,
+                        "", CleanupMode.ACTION_KIND_NONE, CleanupMode.EFFECT_NONE,
+                        request.scope, missingStatus,
+                        0, 0, 0, 0, 0, 0, 0, 0, false, false,
                         SystemClock.elapsedRealtime() - monoStart,
-                        "找不到對應清理後端：" + resolution.resolvedBackendId,
-                        "", Collections.emptyList());
+                        "後端未註冊或尚未驗證：" + resolution.resolvedBackendId,
+                        "此後端尚未驗證完成，已安全略過且未發送任何未證實指令：" + resolution.resolvedBackendId,
+                        "",
+                        Collections.singletonList(new CleanupMode.CleanupItemResult(
+                                "<backend>", itemStatus, missingStatus.name())));
             } else {
                 result = backend.execute(context, request);
             }
@@ -114,5 +135,19 @@ public final class CleanupEngine {
 
         PrefsManager.saveLastCleanupResult(context, result);
         return result;
+    }
+
+    private static CleanupMode.CleanupItemStatus mapUnavailableItemStatus(CleanupMode.BackendStatus status) {
+        if (status == CleanupMode.BackendStatus.PERMISSION_REQUIRED) {
+            return CleanupMode.CleanupItemStatus.PERMISSION_REQUIRED;
+        }
+        if (status == CleanupMode.BackendStatus.OEM_INTERFACE_NOT_VERIFIED
+                || status == CleanupMode.BackendStatus.UNKNOWN_ROM) {
+            return CleanupMode.CleanupItemStatus.OEM_INTERFACE_NOT_VERIFIED;
+        }
+        if (status == CleanupMode.BackendStatus.OEM_SCOPE_UNSAFE) {
+            return CleanupMode.CleanupItemStatus.OEM_SCOPE_UNSAFE;
+        }
+        return CleanupMode.CleanupItemStatus.UNSUPPORTED;
     }
 }

@@ -227,6 +227,21 @@ public class RecentsCleanupAccessibilityService extends AccessibilityService {
         return uniqueEligible;
     }
 
+    /**
+     * Pure-Java verification resolver for Recents card dismissal.
+     * ONLY returns TASK_REMOVED_CONFIRMED when the Recents window was still readable and verified
+     * active AND the card label is confirmed absent. When {@code stillVisibleInVerifiedRecents} is
+     * {@code null} (window unreadable or shifted away), returns REQUEST_SENT_UNVERIFIED instead of
+     * falsely claiming confirmation.
+     */
+    public static CleanupMode.CleanupItemStatus resolveDismissVerification(
+            Boolean stillVisibleInVerifiedRecents) {
+        if (Boolean.FALSE.equals(stillVisibleInVerifiedRecents)) {
+            return CleanupMode.CleanupItemStatus.TASK_REMOVED_CONFIRMED;
+        }
+        return CleanupMode.CleanupItemStatus.REQUEST_SENT_UNVERIFIED;
+    }
+
     public static final class Backend implements CleanupMode.CleanupBackend {
         @Override
         public String getBackendId() {
@@ -435,8 +450,11 @@ public class RecentsCleanupAccessibilityService extends AccessibilityService {
                                             "accessibility_dismiss_action_returned_false"));
                                 } else {
                                     sleepQuietly(380L);
-                                    boolean stillPresent = isLabelStillVisibleInRecents(targetCard.label);
-                                    if (!stillPresent) {
+                                    Boolean stillPresent = verifyCardStillVisibleInRecents(
+                                            targetCard.label, context.getPackageManager());
+                                    CleanupMode.CleanupItemStatus verifyStatus =
+                                            resolveDismissVerification(stillPresent);
+                                    if (verifyStatus == CleanupMode.CleanupItemStatus.TASK_REMOVED_CONFIRMED) {
                                         confirmedCount++;
                                         itemResults.add(new CleanupMode.CleanupItemResult(
                                                 targetPkg,
@@ -444,10 +462,13 @@ public class RecentsCleanupAccessibilityService extends AccessibilityService {
                                                 "card_verified_removed_processes_unverified"));
                                     } else {
                                         unverifiedCount++;
+                                        String detail = Boolean.TRUE.equals(stillPresent)
+                                                ? "dismiss_sent_but_card_still_visible"
+                                                : "recents_window_unreadable_after_dismiss";
                                         itemResults.add(new CleanupMode.CleanupItemResult(
                                                 targetPkg,
                                                 CleanupMode.CleanupItemStatus.REQUEST_SENT_UNVERIFIED,
-                                                "dismiss_sent_but_card_still_visible"));
+                                                detail));
                                     }
                                 }
                             } else {
@@ -518,23 +539,33 @@ public class RecentsCleanupAccessibilityService extends AccessibilityService {
             sessionActive.set(false);
         }
 
+        String sessionId = CleanupMode.formatSessionId(request.sessionToken, wallStart);
+        String evidence = "RECENTS 無障礙掃描：嘗試移除=" + attemptedCount
+                + ", 確認卡片消失=" + confirmedCount
+                + ", 未驗證=" + unverifiedCount
+                + "（未驗證背景程序是否終止）";
         return new CleanupMode.CleanupResult(
+                sessionId,
                 wallStart,
                 request.triggerSource,
                 request.requestedMode,
                 CleanupMode.RECENTS_A11Y,
                 CleanupMode.ACTION_KIND_RECENTS_REMOVE,
+                CleanupMode.EFFECT_RECENTS_ONLY,
                 request.scope,
                 finalStatus,
                 candidatesCount,
                 excludedCount,
                 attemptedCount,
                 confirmedCount,
+                0,
+                0,
                 unverifiedCount,
                 failedCount,
                 cancelled,
                 timedOut,
                 SystemClock.elapsedRealtime() - monoStart,
+                evidence,
                 summaryReason,
                 limitation,
                 itemResults);
@@ -611,11 +642,21 @@ public class RecentsCleanupAccessibilityService extends AccessibilityService {
         }
     }
 
-    private boolean isLabelStillVisibleInRecents(String label) {
-        if (label == null || label.isEmpty()) return false;
+    /**
+     * Tri-state verification:
+     * - {@code Boolean.TRUE}: verified Recents window still active and card label is still visible.
+     * - {@code Boolean.FALSE}: verified Recents window still active and card label is gone.
+     * - {@code null}: active window is null or not a verified Recents host (cannot confirm removal).
+     */
+    private Boolean verifyCardStillVisibleInRecents(String label, PackageManager pm) {
+        if (label == null || label.isEmpty()) return null;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return false;
+        if (root == null) return null;
         try {
+            String hostPkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
+            if (!isStrictlyRecentsHost(hostPkg, pm)) {
+                return null;
+            }
             return containsCardLabel(root, label, 0);
         } finally {
             root.recycle();

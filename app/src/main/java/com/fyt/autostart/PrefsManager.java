@@ -372,10 +372,14 @@ public final class PrefsManager {
                 CleanupEngine.inspectEnvironment(context, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
         String reqMode = getPreLaunchCleanupMode(context);
         CleanupCapabilityEvaluator.ResolutionResult res = CleanupCapabilityEvaluator.resolve(reqMode, env);
+        CleanupCapabilityEvaluator.BackendAssessment fytAssess =
+                CleanupCapabilityEvaluator.assessConcreteBackend(CleanupMode.FYT_OEM, env);
 
         sb.append("=== 清理能力狀態 ===\n");
         sb.append("清理開關: ").append(isPreLaunchCleanupEnabled(context)).append('\n');
         sb.append("選擇模式: ").append(reqMode).append('\n');
+        sb.append("FYT 原廠模式狀態: ").append(fytAssess.status.name())
+                .append(" (").append(fytAssess.statusBadge).append(")\n");
         sb.append("實際解析後端: ").append(res.resolvedBackendId.isEmpty() ? "<none>" : res.resolvedBackendId)
                 .append(" (").append(res.status.name()).append(")\n");
         sb.append("說明: ").append(res.explanation).append('\n');
@@ -392,6 +396,13 @@ public final class PrefsManager {
         } else {
             sb.append(last.toCompactSummary()).append('\n');
             sb.append("作用類型: ").append(CleanupMode.getActionKindLabel(last.actionKind)).append('\n');
+            sb.append("分項確認: 任務移除(RECENTS)=").append(last.confirmedTaskRemovedCount)
+                    .append(", 程序回收(PROCESS)=").append(last.confirmedProcessGoneCount)
+                    .append(", 程序重啟=").append(last.restartedProcessCount)
+                    .append(", 未驗證=").append(last.unverifiedCount).append('\n');
+            if (!last.beforeAfterEvidence.isEmpty()) {
+                sb.append("前後證據: ").append(last.beforeAfterEvidence).append('\n');
+            }
             if (!last.limitationNote.isEmpty()) {
                 sb.append("限制說明: ").append(last.limitationNote).append('\n');
             }
@@ -401,6 +412,14 @@ public final class PrefsManager {
                         .append(" (").append(item.detail).append(")\n");
             }
             sb.append('\n');
+        }
+
+        FytCleanupDiagnosticSession fytSession = FytDiagnosticManager.loadSession(context);
+        if (fytSession != null && fytSession.hasExportableData()) {
+            sb.append("=== FYT 原廠清理診斷紀錄狀態 ===\n");
+            sb.append("會話: ").append(fytSession.sessionId)
+                    .append("｜階段: ").append(FytCleanupDiagnosticSession.getStageLabel(fytSession.stage))
+                    .append("｜測試 App 數: ").append(fytSession.selectedTestPackages.size()).append("\n\n");
         }
 
         sb.append("=== 啟動與序列診斷紀錄 ===\n");

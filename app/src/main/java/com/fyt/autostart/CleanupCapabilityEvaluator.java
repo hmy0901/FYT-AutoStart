@@ -6,8 +6,8 @@ import java.util.regex.Pattern;
  * Pure-Java capability matrix and state machine for multi-mode safe background cleanup.
  *
  * <p>Distinguishes theoretical API support, authorization state, backend connectivity,
- * runtime safety conditions, and platform verification status without assuming success
- * from OS version or device brand alone.</p>
+ * ROM verification status, runtime safety conditions, and platform verification status without
+ * assuming success from OS version or device brand alone.</p>
  */
 public final class CleanupCapabilityEvaluator {
     /**
@@ -30,7 +30,12 @@ public final class CleanupCapabilityEvaluator {
         public final boolean shizukuBinderAlive;
         public final boolean shizukuPermissionGranted;
         public final boolean shizukuForceStopEnabled;
+        public final FytOemEnvironmentInspector.FytRomStatus fytRomStatus;
+        public final String fytRomSummary;
 
+        /**
+         * Backward-compatible 10-arg constructor (defaults FYT OEM status to NOT_FYT_DEVICE).
+         */
         public DeviceEnvironment(int apiLevel,
                                  boolean isCarHeadUnit,
                                  String triggerSource,
@@ -41,6 +46,28 @@ public final class CleanupCapabilityEvaluator {
                                  boolean shizukuBinderAlive,
                                  boolean shizukuPermissionGranted,
                                  boolean shizukuForceStopEnabled) {
+            this(apiLevel, isCarHeadUnit, triggerSource, screenLockedOrOff,
+                    recentsA11yEnabledInSettings, recentsA11yConnected,
+                    shizukuInstalled, shizukuBinderAlive, shizukuPermissionGranted,
+                    shizukuForceStopEnabled,
+                    isCarHeadUnit
+                            ? FytOemEnvironmentInspector.FytRomStatus.OEM_INTERFACE_NOT_VERIFIED
+                            : FytOemEnvironmentInspector.FytRomStatus.NOT_FYT_DEVICE,
+                    "");
+        }
+
+        public DeviceEnvironment(int apiLevel,
+                                 boolean isCarHeadUnit,
+                                 String triggerSource,
+                                 boolean screenLockedOrOff,
+                                 boolean recentsA11yEnabledInSettings,
+                                 boolean recentsA11yConnected,
+                                 boolean shizukuInstalled,
+                                 boolean shizukuBinderAlive,
+                                 boolean shizukuPermissionGranted,
+                                 boolean shizukuForceStopEnabled,
+                                 FytOemEnvironmentInspector.FytRomStatus fytRomStatus,
+                                 String fytRomSummary) {
             this.apiLevel = apiLevel;
             this.isCarHeadUnit = isCarHeadUnit;
             this.triggerSource = triggerSource == null ? "" : triggerSource;
@@ -51,6 +78,9 @@ public final class CleanupCapabilityEvaluator {
             this.shizukuBinderAlive = shizukuBinderAlive;
             this.shizukuPermissionGranted = shizukuPermissionGranted;
             this.shizukuForceStopEnabled = shizukuForceStopEnabled;
+            this.fytRomStatus = fytRomStatus == null
+                    ? FytOemEnvironmentInspector.FytRomStatus.NOT_FYT_DEVICE : fytRomStatus;
+            this.fytRomSummary = fytRomSummary == null ? "" : fytRomSummary;
         }
     }
 
@@ -97,7 +127,9 @@ public final class CleanupCapabilityEvaluator {
         }
 
         public boolean hasRunnableBackend() {
-            return !resolvedBackendId.isEmpty() && status == CleanupMode.BackendStatus.AVAILABLE;
+            return !resolvedBackendId.isEmpty()
+                    && (status == CleanupMode.BackendStatus.AVAILABLE
+                    || status == CleanupMode.BackendStatus.VERIFIED);
         }
     }
 
@@ -126,9 +158,58 @@ public final class CleanupCapabilityEvaluator {
     }
 
     /**
-     * Evaluates an individual concrete backend mode (NATIVE_BG, RECENTS_A11Y, or SHIZUKU).
+     * Evaluates an individual concrete backend mode (FYT_OEM, NATIVE_BG, RECENTS_A11Y, or SHIZUKU).
      */
     public static BackendAssessment assessConcreteBackend(String modeId, DeviceEnvironment env) {
+        if (CleanupMode.FYT_OEM.equals(modeId)) {
+            switch (env.fytRomStatus) {
+                case NOT_FYT_DEVICE:
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.UNSUPPORTED,
+                            false,
+                            CleanupMode.ACTION_KIND_NONE,
+                            "非 FYT 裝置",
+                            "此裝置未偵測到系統級 FYT/SYU 原廠車機元件，不適用 FYT 原廠清理模式。");
+                case UNKNOWN_FYT_ROM:
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.UNKNOWN_ROM,
+                            false,
+                            CleanupMode.ACTION_KIND_NONE,
+                            "未知 ROM・待診斷",
+                            "偵測到疑似 FYT 硬體但 ROM 尚未確認，且無已驗證之原廠清理公開介面；請先執行「FYT 原廠清理診斷」。");
+                case OEM_SCOPE_UNSAFE:
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.OEM_SCOPE_UNSAFE,
+                            false,
+                            CleanupMode.ACTION_KIND_NONE,
+                            "保護範圍不安全",
+                            "此 ROM 原廠清理無法保證保護本程式、使用者排除清單或車機關鍵服務，已封鎖自動與手動調用。");
+                case VERIFIED_OEM_SAFE:
+                    // Even if future verified ROM profile exists, still verify runtime safety (no execution without verified backend)
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.VERIFIED,
+                            true,
+                            CleanupMode.ACTION_KIND_OEM_CLEANUP,
+                            "已驗證可用",
+                            "已於此 FYT ROM 驗證合法第三方清理介面與保護政策"
+                                    + (env.fytRomSummary.isEmpty() ? "" : "（" + env.fytRomSummary + "）") + "。");
+                case OEM_INTERFACE_NOT_VERIFIED:
+                default:
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.OEM_INTERFACE_NOT_VERIFIED,
+                            false,
+                            CleanupMode.ACTION_KIND_NONE,
+                            "待實車診斷",
+                            "尚未於實體車機確認此 ROM 原廠一鍵清理之合法公開介面、權限等級與實際成效（任務／程序）；"
+                                    + "為避免猜測廣播或誤殺車機服務，目前停用不可選，請先使用下方「FYT 原廠清理診斷」收集資料。");
+            }
+        }
+
         if (CleanupMode.NATIVE_BG.equals(modeId)) {
             if (!isNativeBackgroundKillSupported(env.apiLevel)) {
                 return new BackendAssessment(
@@ -145,9 +226,9 @@ public final class CleanupCapabilityEvaluator {
                     CleanupMode.BackendStatus.AVAILABLE,
                     true,
                     CleanupMode.ACTION_KIND_BG_RECLAIM,
-                    "可用（免 Root）",
+                    "可用（僅快取回收）",
                     "Android API " + env.apiLevel
-                            + " 支援請求回收快取背景程序（不影響前景服務與資料；系統不回報他廠程序是否終止）。");
+                            + " 僅能請求回收快取背景程序：不會移除最近任務卡片、不會停止前景服務，且一般權限無法驗證他廠程序是否終止。");
         }
 
         if (CleanupMode.RECENTS_A11Y.equals(modeId)) {
@@ -167,7 +248,7 @@ public final class CleanupCapabilityEvaluator {
                         false,
                         CleanupMode.ACTION_KIND_RECENTS_REMOVE,
                         "車機自動模式停用",
-                        "為避免行車或倒車影像期間搶前景，車機自動開機序列不執行最近任務 UI 操作；請使用原生模式或於安全停車時手動測試。");
+                        "為避免行車或倒車影像期間搶前景，車機自動開機序列不執行最近任務 UI 操作；請於安全停車時手動測試。");
             }
             if (!env.recentsA11yEnabledInSettings && !env.recentsA11yConnected) {
                 return new BackendAssessment(
@@ -193,7 +274,7 @@ public final class CleanupCapabilityEvaluator {
                     true,
                     CleanupMode.ACTION_KIND_RECENTS_REMOVE,
                     "已授權可用",
-                    "僅於清理期間逐張移除可辨識且未受保護的最近任務卡片（不等同強制停止程序）。");
+                    "僅於清理期間逐張移除可辨識且未受保護的最近任務卡片（僅 RECENTS 效果，不等同終止程序）。");
         }
 
         if (CleanupMode.SHIZUKU.equals(modeId)) {
@@ -225,8 +306,8 @@ public final class CleanupCapabilityEvaluator {
                         "Shizuku 服務運行中，請點擊授權本 App 使用 Shizuku。");
             }
             String modeDesc = env.shizukuForceStopEnabled
-                    ? "Shizuku 已就緒：一般項目採背景回收（am kill），僅對明確同意的項目執行強制停止並以 pidof 驗證。"
-                    : "Shizuku 已就緒：採用安全背景回收（am kill）並以 pidof 驗證程序狀態（強制停止預設關閉）。";
+                    ? "Shizuku 已就緒：一般項目採背景回收（am kill），僅對明確同意的項目執行強制停止並以前後 pidof 驗證。"
+                    : "Shizuku 已就緒：採用安全背景回收（am kill）並以前後 pidof 驗證程序變化（強制停止預設關閉）。";
             return new BackendAssessment(
                     CleanupMode.SHIZUKU,
                     CleanupMode.BackendStatus.AVAILABLE,
@@ -249,8 +330,9 @@ public final class CleanupCapabilityEvaluator {
      * Resolves which concrete backend to execute for the requested mode.
      *
      * <p>In AUTO mode:
-     * - On API &lt; 34 (e.g. Android 10 head unit): prefers Native Background Cleanup (safe, zero extra app).
-     * - On API &gt;= 34 (e.g. Android 14–17 phone): NEVER picks Native Background Cleanup; selects
+     * - Prefers FYT OEM backend ONLY when verified safe &amp; runnable on the detected ROM.
+     * - On API &lt; 34 (e.g. Android 10): falls back to Native Background Cleanup (safe, zero extra app).
+     * - On API &gt;= 34 (e.g. Android 14–17): NEVER picks Native Background Cleanup; selects
      *   Recents Accessibility if authorized &amp; connected, else Shizuku if authorized &amp; running
      *   (never silently enabling force-stop), else reports clearly why no backend could run.</p>
      */
@@ -267,7 +349,18 @@ public final class CleanupCapabilityEvaluator {
                     a.detail);
         }
 
-        // AUTO mode selection
+        // AUTO mode: only use FYT OEM if explicitly verified safe on this ROM
+        BackendAssessment fytA = assessConcreteBackend(CleanupMode.FYT_OEM, env);
+        if (fytA.executableNow) {
+            return new ResolutionResult(
+                    CleanupMode.AUTO,
+                    CleanupMode.FYT_OEM,
+                    fytA.status,
+                    fytA.actionKind,
+                    "自動選擇「FYT 原廠清理」：" + fytA.detail);
+        }
+
+        // Fallback on API < 34: safe non-root native background reclaim (never silently escalates to UI/force-stop)
         if (isNativeBackgroundKillSupported(env.apiLevel)) {
             BackendAssessment nativeA = assessConcreteBackend(CleanupMode.NATIVE_BG, env);
             if (nativeA.executableNow) {
@@ -281,7 +374,6 @@ public final class CleanupCapabilityEvaluator {
         }
 
         // API >= 34 (Android 14–17): native killBackgroundProcesses() is blocked for other apps.
-        // Prefer explicitly authorized Recents Accessibility (no extra tools), then Shizuku (safe am kill).
         BackendAssessment recentsA = assessConcreteBackend(CleanupMode.RECENTS_A11Y, env);
         if (recentsA.executableNow) {
             return new ResolutionResult(
@@ -302,7 +394,6 @@ public final class CleanupCapabilityEvaluator {
                     "自動選擇「Shizuku 進階清理」：" + shizukuA.detail);
         }
 
-        // No authorized runnable backend on API >= 34 -> report honestly, NEVER fake success
         CleanupMode.BackendStatus fallbackStatus =
                 (recentsA.status == CleanupMode.BackendStatus.BACKEND_OFFLINE
                         || shizukuA.status == CleanupMode.BackendStatus.BACKEND_OFFLINE)

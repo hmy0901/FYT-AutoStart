@@ -1,83 +1,69 @@
-# FYT-AutoStart v1.3.0-beta.2 交接文件（HANDOFF）
+# FYT-AutoStart v1.3.0-beta.3 交接文件（HANDOFF）
 
-> **目前狀態：`v1.3.0-beta.2` 開發、多模式清理實作、Material 3 × Automotive UI 全面改版、Android 10 實機視覺與執行驗收、35/35 單元測試、Lint（0 錯誤）與原始金鑰正式簽章建置均已完成。**
-> `main` 分支（`cecbca7` / `v1.2.3`）與既有 `v1.3.0-beta.1`（`24bbec9`）均保持原狀未異動。
-
----
-
-## 1. 專案與版本基準
-
-- **Repository**：`https://github.com/hmy0901/FYT-AutoStart`
-- **工作目錄**：`/data/Antigravity/FYT-AutoStart`
-- **主線正式版（維持不動）**：`main` @ `cecbca7`（tag `v1.2.3`，`versionCode = 6`，`versionName = "1.2.3"`）
-- **上一版 Beta（維持不動）**：tag `v1.3.0-beta.1` @ `24bbec9`（`versionCode = 7`，`versionName = "1.3.0-beta.1"`）
-- **本次開發分支與 Tag**：`dev/v1.3.0-beta.2` / tag `v1.3.0-beta.2`
-- **目標版本**：`versionCode = 8`、`versionName = "1.3.0-beta.2"`
-- **相容性**：`applicationId = "com.fyt.autostart"`、`minSdk = 26`、`targetSdk = 29`、`compileSdk = 36`
-
-### 正式簽章與金鑰安全配置
-- **原始金鑰位置（Git 工作樹之外）**：`/home/mikeyuan/.fyt-autostart-signing/fyt_autostart.jks`（目錄 `700`、檔案 `600`）
-- **本機未追蹤簽章設定**：`/data/Antigravity/FYT-AutoStart/signing.properties`（`600`，已 `.gitignore`，絕不提交或輸出密碼）
-- **憑證 SHA-256（與 `v1.2.3` 及 `v1.3.0-beta.1` 完全一致）**：
-  `8c288a87639056230417e9ca971c35a7bbce615c3b541f4856bc15cca50b48aa`
-- **Signer DN**：`CN=FYT AutoStart, OU=CarUnit, O=FYT, L=Taipei, ST=TW, C=TW`（RSA 2048-bit，APK Signature Scheme v2）
+> **目前階段狀態：`第一階段已完成，停止於「等待使用者 FYT L6315 實車診斷」`。**
+> - **尚未發布 `v1.3.0-beta.3`**：因尚未取得實體 FYT L6315 / UIS7862（Android 10）車機之原廠清理實測證據與原廠介面查證，依發布門檻（第 3.3 / 10 節）**不建立 `v1.3.0-beta.3` Tag，亦不發布 GitHub Prerelease**。
+> - `main`（`cecbca7` / `v1.2.3`，`versionCode=6`）、`v1.3.0-beta.1`（`24bbec9`，`versionCode=7`）與 `v1.3.0-beta.2`（`bd81f11`，`versionCode=8`）均**完全維持原狀未異動**。
 
 ---
 
-## 2. 正式簽章產物與校驗資訊
+## 1. 分支、基準與原簽章本機候選 APK
 
-| 產物 | 路徑 | 大小 | SHA-256 |
-|---|---|---|---|
-| **正式簽章 Release APK** | `releases/FYT-AutoStart-v1.3.0-beta.2.apk` | `5,000,442` bytes | `49f726dac6931dc8222aa1fd61a76fb15ba890f491f188fe021fc82df6b34071` |
-| **校驗檔** | `releases/FYT-AutoStart-v1.3.0-beta.2.apk.sha256` | — | `sha256sum -c` 通過 |
-
----
-
-## 3. 可重複建置與驗證指令
-
-```bash
-cd /data/Antigravity/FYT-AutoStart
-export JAVA_HOME=/data/tools/jdk17
-export ANDROID_HOME=/data/tools/android-sdk
-
-# 1. 完整單元測試與 Lint（Debug + Release Vital）
-./gradlew :app:testDebugUnitTest --rerun-tasks :app:lintDebug :app:lintVitalRelease --no-daemon
-
-# 2. 正式簽章建置 + apksigner 憑證比對 + aapt2 metadata 驗證
-./scripts/build-signed-release.sh
-```
+| 項目 | 資訊 |
+|---|---|
+| Repository | `https://github.com/hmy0901/FYT-AutoStart` |
+| 開發分支 | `dev/v1.3.0-beta.3`（自 `v1.3.0-beta.2` @ `bd81f11` 接續） |
+| 本階段本機診斷候選版本 | `versionName = "1.3.0-beta.2.diag.1"`、`versionCode = 9`（可原地覆蓋 `beta.2` code 8，且未來正式 `v1.3.0-beta.3` 以 `versionCode >= 10` 可原地升級此候選版） |
+| **本機原簽章候選 APK 路徑** | `/data/Antigravity/FYT-AutoStart/releases/candidates/FYT-AutoStart-v1.3.0-beta.2.diag.1-local-candidate.apk`（位於 `.gitignore` 目錄，未上傳 GitHub Releases） |
+| **候選 APK 大小與檔案 SHA-256** | `5,027,638` bytes｜`f08833d8144b52ac2e2344a6cd24287482b2a8374755f73252a16df580c4f1c9`（附 `.sha256` 校驗檔） |
+| **簽章憑證 SHA-256（與官方正式版完全一致）** | `8c288a87639056230417e9ca971c35a7bbce615c3b541f4856bc15cca50b48aa`（APK Signature Scheme v2） |
+| 原始簽章金鑰位置 | `/home/mikeyuan/.fyt-autostart-signing/fyt_autostart.jks`（`700`/`600`，沿用本機未追蹤 `signing.properties`） |
 
 ---
 
-## 4. 本版已通過驗證與待實機驗證項目
+## 2. 第一階段已完成項目（含真實驗證證據）
 
-- **已通過驗證**：
-  - 35/35 單元測試全數通過；`:app:lintDebug` 與 `:app:lintVitalRelease` 均為 0 錯誤。
-  - Android 10 (API 29) 實機模擬器（`yuanav_api29_aosp`，官方 `ANDROID_I_WANT_MY_TCG=yes` + SwiftShader）完成 20 張實拍截圖與 3 輪視覺審查修正（淺/深色、800×480、1024×600、1280×720、手機 360dp、彈窗/抽屜/診斷/空清單、fontScale 1.3/2.0），Logcat 零崩潰、零 `WindowLeaked`。
-  - Android 10 原生背景清理實測：成功保護 147 項系統套件並實際回收無害背景 App（`com.yuanav.mobile`），App 誠實回報 `REQUEST_SENT_UNVERIFIED`。
-  - Android 10 獨立最近任務無障礙服務實測：未見可辨識卡片時安全 Fail-Closed 回報 `UNVERIFIED_ON_PLATFORM`，未盲滑亦未影響既有 Gemini 語音無障礙服務。
-  - 正式簽章 `v1.3.0-beta.1`（`versionCode=7`）→ `v1.3.0-beta.2`（`versionCode=8`）實機免解除安裝覆蓋升級驗證通過、啟動零崩潰。
-- **尚未實機驗證（交付後待使用者實測）**：
-  1. **Samsung Galaxy S25 Ultra（Android 17 / One UI）**：原生受限提示、One UI 最近任務無障礙辨識效果、選用 Shizuku 流程與手機 UI（見 `reports/PHONE-TEST.zh-TW.md`）。
-  2. **FYT L6315 / UIS7862 實體車機（Android 10）**：原廠服務保護、冷開機 / ACC 休眠喚醒 4 組各 10 次 Google 相簿對照、Wi-Fi/藍牙/Gemini 方控與橫向 UI（見 `reports/VEHICLE-TEST.zh-TW.md`）。**未經車機實測前不得宣稱 Google 相簿問題已完全修復。**
-
----
-
-## 5. 回滾方案
-
-- **程式碼層級**：`main` 仍停留在穩定正式版 `v1.2.3`（`cecbca7`），`v1.3.0-beta.1`（`24bbec9`）維持原 tag 與 Release。若需修復可直接於新分支微調並發布 `v1.3.0-beta.3`（`versionCode = 9`）。
-- **裝置端回滾**：
-  1. 至「設定 → 匯出備份」備份目前 JSON 設定（保留舊版備份尤佳）。
-  2. 關閉「接收 Beta 測試版更新」可停止接收後續 Beta 推播（不會強制降級）。
-  3. 若需退回 `v1.2.3`（`versionCode = 6`）或 `v1.3.0-beta.1`（`versionCode = 7`），因 Android 不允許低 `versionCode` 直接覆蓋安裝，須先解除安裝 `v1.3.0-beta.2`，再安裝先前版本的正式簽章 APK 並匯入 JSON 備份。
+1. **FYT 原廠清理研究與證據矩陣**：[reports/FYT-OEM-CLEANUP-RESEARCH.zh-TW.md](reports/FYT-OEM-CLEANUP-RESEARCH.zh-TW.md)（查核本專案、`YuaLauncher` 唯讀文件、Android 官方權限與公開社群線索；所有缺實車證據項目均填「未知」，不盲猜原廠廣播）。
+2. **既有可確認缺陷修正與誠實成效分列**：
+   - `CleanupMode` / `CleanupCapabilityEvaluator` / `CleanupEngine`：分開統計 **RECENTS 任務移除確認數** 與 **PROCESS 程序回收確認數**，新增 `FYT_OEM` 狀態評估（未驗證時停用不可選、絕不盲發未證實 Intent）。
+   - `ShizukuCleanupBackend`：修正清理前原無 PID 誤計為 `PROCESS_GONE_CONFIRMED` 之缺陷，改區分 `SKIPPED_NOT_RUNNING` 與 `PROCESS_RESTARTED_OBSERVED`。
+   - `RecentsCleanupAccessibilityService`：修正 `getRootInActiveWindow() == null` 時誤報卡片移除成功之缺陷，改三態確認；既有 `AssistTriggerAccessibilityService`（Gemini 語音、`canRetrieveWindowContent="false"`）零改動。
+   - `FytOemEnvironmentInspector`：純公開 Android API 唯讀檢驗器（不採信一般安裝之假 `com.syu.*` 套件，並去除指紋中之 MAC／長十六進位識別碼）。
+3. **App 內建「FYT 原廠清理診斷」工作流**：
+   - `FytCleanupDiagnosticSession` + `FytDiagnosticManager` + `dialog_fyt_diagnostics.xml`：同步 `commit()` 保存前測（即使原廠清理殺掉本 App，重開後可自動接續並記錄 PID 變化），記錄 `FLAG_STOPPED` 前後變化、選用限時套件事件、同條件 App 對照，並支援預覽、匯出 JSON（`fyt_oem_diag_v1`）與繁中摘要 `.txt` 及清除。
+4. **選用唯讀 ADB 診斷工具與指引**：
+   - `tools/fyt-diagnostics/`：`collect_fyt_cleanup_diag.sh`（Linux/macOS）、`collect_fyt_cleanup_diag.ps1`（Windows）、`pull_fyt_oem_apk.sh`（須輸入 `YES` 同意且僅允許 `.apk` 路徑）、`test_diag_scripts.sh`（模擬 stub 自測 **10/10 PASS**）。
+   - 使用者收集步驟與可複製回報範本：[reports/FYT-DIAGNOSTICS-GUIDE.zh-TW.md](reports/FYT-DIAGNOSTICS-GUIDE.zh-TW.md)。
+5. **測試、Lint 與 API 29 視覺複驗**：
+   - 單元測試 **46/46 PASS**（保留全部 35 項基準測試 + 11 項新增測試）；`:app:lintDebug` 與 `:app:lintVitalRelease` 均為 **0 錯誤**。
+   - Android 10（API 29）軟體模擬器實拍 11 張真機截圖（`reports/screenshots/beta.3/`，詳見 [reports/UI-VISUAL-QA.zh-TW.md](reports/UI-VISUAL-QA.zh-TW.md)），並實測 `v1.3.0-beta.2` (code 8) → `v1.3.0-beta.2.diag.1` (code 9) 免解除安裝原地覆蓋升級與啟動零崩潰、零 `WindowLeaked`。
 
 ---
 
-## 6. 交付文件索引
+## 3. 等待使用者實車診斷（最少步驟與提供方式）
 
-- 清理能力研究與平台矩陣：[reports/CLEANUP-CAPABILITY.zh-TW.md](reports/CLEANUP-CAPABILITY.zh-TW.md)
-- UI 設計系統與實機視覺驗收報告：[reports/UI-VISUAL-QA.zh-TW.md](reports/UI-VISUAL-QA.zh-TW.md)（截圖目錄：`reports/screenshots/beta.2/`）
-- 實作、安全測試與回歸報告：[reports/IMPLEMENTATION.zh-TW.md](reports/IMPLEMENTATION.zh-TW.md)
-- 車機實測驗收表（FYT Android 10）：[reports/VEHICLE-TEST.zh-TW.md](reports/VEHICLE-TEST.zh-TW.md)
-- 手機實測驗收表（Galaxy S25 Ultra Android 17）：[reports/PHONE-TEST.zh-TW.md](reports/PHONE-TEST.zh-TW.md)
-- 簽章建置腳本：[scripts/build-signed-release.sh](scripts/build-signed-release.sh)
+請使用者於**車輛完全停妥、安全無倒車介面**狀態下操作（詳見 [reports/FYT-DIAGNOSTICS-GUIDE.zh-TW.md](reports/FYT-DIAGNOSTICS-GUIDE.zh-TW.md)）：
+1. 自本機取得候選 APK：`releases/candidates/FYT-AutoStart-v1.3.0-beta.2.diag.1-local-candidate.apk`（傳至車機直接覆蓋安裝，不需解除安裝 `beta.2`）。
+2. 先手動開啟 2–3 個無害普通 App（如計算機、時鐘、瀏覽器；勿選導航／電話／音樂／原廠服務），回桌面後開啟 `FYT AutoStart` → 點 **「FYT 原廠診斷」** → 選取那 2–3 個 App → 點 **「開始紀錄」**。
+3. 前往車機原廠清理畫面，**手動點一次原廠一鍵清理按鈕**，再回 `FYT AutoStart`（若被原廠殺掉，重開後點「繼續 FYT 診斷」即可自動銜接前測）→ 點 **「完成原廠清理」**。
+4. （建議）重開相同 2–3 個 App，點 **「執行同條件 App 對照」** → **「完成對照紀錄」**。
+5. 點 **「檢視內容」** 確認無個資後，匯出 **`FYT-OEM-Diag-YYYYMMDD-HHmm.json`** 與 **`.txt`**（及選用：不含個資的按鈕位置／最近任務前後截圖，或以 `tools/fyt-diagnostics/` 唯讀 ADB 產出之 `local-fyt-private/fyt-adb-diag-*/` 目錄），提供給 AGY 即可進入第二階段。
+
+---
+
+## 4. 下次接續步驟（第二階段 → 第三階段發布 Gate）
+
+### 收到實車診斷檔案後的接續流程（第二階段）
+1. 將使用者提供之 `FYT-OEM-Diag-*.json` / `.txt`（及可選之去識別 ADB 報告與使用者同意唯讀提供之單一原廠 APK）存放於已 `.gitignore` 的 `local-fyt-private/`（**絕不提交公開 GitHub**）。
+2. 解析報告並更新 `reports/FYT-OEM-CLEANUP-RESEARCH.zh-TW.md`：
+   - 確認原廠一鍵清理對測試 App 的真實 RECENTS / PROCESS / FORCE_STOP 分開效果，以及是否終止 `com.fyt.autostart`。
+   - 識別原廠清理按鈕所屬套件與元件；若有合法唯讀原廠 APK，以 `aapt2` / `jadx` 僅檢查 Manifest、`exported`、`protectionLevel`、按鈕 handler 與保護名單。
+3. **依證據實作（絕不猜測、不繞權限）**：
+   - 若存在合法第三方可調用且保護策略可證實安全之 OEM 公開介面 → 實作 `FytOemCleanupBackend` 並打包新本地候選 APK（如 `versionCode = 10`, `1.3.0-beta.2.rc.1`）供實車 A/C/D 組驗收。
+   - 若原廠僅限 `android.uid.system` / `FORCE_STOP_PACKAGES` 且無法安全自動執行 → 評估安全停車手動無障礙之可行性或誠實回報平台限制，等待使用者決策。
+
+### 正式 `v1.3.0-beta.3` GitHub Prerelease 發布 Gate（全部滿足才可發布）
+- [ ] 已以第一手證據確認 FYT L6315 原廠清理合法介面／安全操作與保護範圍
+- [ ] 實體 FYT L6315 提供可追溯之 A/B/C/D/E 前後對照證據，且達到所宣稱之 RECENTS / PROCESS 成效（若僅部分有效須先停下回報差距）
+- [ ] 全車關鍵能力（原廠桌面、CAN Bus、倒車影像、方控、音訊、藍牙、Wi-Fi、導航、Gemini）零破壞、原有功能回歸通過
+- [ ] 單元測試、Lint、UI 視覺複驗與正式簽章驗證全數通過，且最終 `v1.3.0-beta.3` 的 `versionCode` 高於所有已發出本機候選版（`>= 10`）
+- [ ] 發布時僅建 `v1.3.0-beta.3` Tag 與 `prerelease=true` GitHub Release（`main` 與 `/releases/latest` 維持 `v1.2.3` 不變）

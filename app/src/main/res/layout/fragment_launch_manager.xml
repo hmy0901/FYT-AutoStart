@@ -416,16 +416,35 @@
                     android:text="最近一次清理：尚未執行"
                     android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
-                <!-- Diagnostics Button -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnViewDiagnostics"
-                    style="@style/Widget.Fyt.Button.Outlined"
+                <!-- Diagnostics & FYT OEM Diagnostics Row (same single-row height as beta.2) -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="@string/btn_view_diagnostics"
-                    app:icon="@drawable/ic_diagnostics"
-                    app:iconGravity="textStart" />
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnViewDiagnostics"
+                        style="@style/Widget.Fyt.Button.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="@string/btn_view_diagnostics"
+                        app:icon="@drawable/ic_diagnostics"
+                        app:iconGravity="textStart" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFytOemDiagnostics"
+                        style="@style/Widget.Fyt.Button.Tonal"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="FYT 原廠診斷"
+                        app:icon="@drawable/ic_shield_check"
+                        app:iconGravity="textStart" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

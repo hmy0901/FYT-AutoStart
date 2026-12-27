@@ -38,8 +38,10 @@ android {
         applicationId = "com.fyt.autostart"
         minSdk = 26
         targetSdk = 29
-        versionCode = 8
-        versionName = "1.3.0-beta.2"
+        // Phase 1 local diagnostic candidate (upgradable in-place from beta.2 v8, and
+        // upgradable in-place to final v1.3.0-beta.3 with versionCode >= 10 once vehicle-verified).
+        versionCode = 9
+        versionName = "1.3.0-beta.2.diag.1"
     }
 
     buildFeatures {

@@ -64,6 +64,32 @@
                 android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
             <RadioButton
+                android:id="@+id/rbModeFytOem"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="FYT 原廠清理（依裝置支援）"
+                android:textColor="@color/md_on_surface"
+                android:textSize="@dimen/text_body" />
+
+            <TextView
+                android:id="@+id/tvModeFytOemNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="32dp"
+                android:paddingBottom="6dp"
+                android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenFytDiagnosticsFromSheet"
+                style="@style/Widget.Fyt.Button.Tonal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="8dp"
+                android:text="開啟 FYT 原廠清理診斷" />
+
+            <RadioButton
                 android:id="@+id/rbModeNative"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

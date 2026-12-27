@@ -129,6 +129,18 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
     }
 
     @Override
+    protected void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        // Re-sync nav highlight after Android restores NavigationRail/BottomNav view state
+        int menuId = currentDestination == DEST_NETWORK_VOICE ? R.id.nav_network_voice
+                : (currentDestination == DEST_SETTINGS ? R.id.nav_settings : R.id.nav_launch);
+        syncingNavSelection = true;
+        bottomNavigation.setSelectedItemId(menuId);
+        navigationRail.setSelectedItemId(menuId);
+        syncingNavSelection = false;
+    }
+
+    @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyResponsiveChrome(newConfig);
@@ -362,6 +374,13 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         Toast.makeText(this, "已啟動背景清理測試", Toast.LENGTH_SHORT).show();
     }
 
+    public void openFytDiagnosticsSheet() {
+        cancelAutoLaunchCountdown();
+        if (launchFragment != null && launchFragment.isAdded()) {
+            launchFragment.showFytOemDiagnosticsSheet();
+        }
+    }
+
     public void cancelRunningServiceWork() {
         Intent cancelIntent = new Intent(this, SequentialLaunchService.class);
         cancelIntent.setAction(SequentialLaunchService.ACTION_CANCEL_SEQUENCE);
@@ -463,6 +482,8 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
                     launchFragment.openAppPickerForAdd();
                 } else if ("diagnostics".equals(sheet)) {
                     launchFragment.showDiagnosticLogsDialog();
+                } else if ("fyt_diag".equals(sheet)) {
+                    launchFragment.showFytOemDiagnosticsSheet();
                 }
             }, 350L);
         }

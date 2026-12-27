@@ -90,6 +90,7 @@ public class LaunchManagerFragment extends Fragment {
     private ImageView ivCleanupStatusIcon;
     private TextView tvCleanupCapabilityText;
     private MaterialButton btnTestCleanupNow;
+    private MaterialButton btnFytOemDiagnostics;
     private TextView tvLastCleanupSummary;
 
     private final List<LaunchItem> launchQueue = new ArrayList<>();
@@ -98,6 +99,8 @@ public class LaunchManagerFragment extends Fragment {
     private BottomSheetDialog activeBottomSheet;
 
     private ActivityResultLauncher<String> exportDiagLauncher;
+    private ActivityResultLauncher<String> exportFytDiagJsonLauncher;
+    private ActivityResultLauncher<String> exportFytDiagTxtLauncher;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -106,6 +109,16 @@ public class LaunchManagerFragment extends Fragment {
                 new ActivityResultContracts.CreateDocument("text/plain"),
                 uri -> {
                     if (uri != null) writeDiagnosticsToUri(uri);
+                });
+        exportFytDiagJsonLauncher = registerForActivityResult(
+                new ActivityResultContracts.CreateDocument("application/json"),
+                uri -> {
+                    if (uri != null) writeFytDiagnosticSessionToUri(uri, true);
+                });
+        exportFytDiagTxtLauncher = registerForActivityResult(
+                new ActivityResultContracts.CreateDocument("text/plain"),
+                uri -> {
+                    if (uri != null) writeFytDiagnosticSessionToUri(uri, false);
                 });
     }
 
@@ -149,6 +162,7 @@ public class LaunchManagerFragment extends Fragment {
         ivCleanupStatusIcon = view.findViewById(R.id.ivCleanupStatusIcon);
         tvCleanupCapabilityText = view.findViewById(R.id.tvCleanupCapabilityText);
         btnTestCleanupNow = view.findViewById(R.id.btnTestCleanupNow);
+        btnFytOemDiagnostics = view.findViewById(R.id.btnFytOemDiagnostics);
         tvLastCleanupSummary = view.findViewById(R.id.tvLastCleanupSummary);
 
         applyResponsiveLayout(getResources().getConfiguration());
@@ -328,12 +342,21 @@ public class LaunchManagerFragment extends Fragment {
         CleanupCapabilityEvaluator.ResolutionResult cap =
                 CleanupEngine.resolveForDevice(ctx, mode, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
         if (cap.hasRunnableBackend()) {
-            ivCleanupStatusIcon.setImageResource(R.drawable.ic_check_circle);
-            ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.status_success));
-            tvCleanupCapabilityText.setText(CleanupMode.getDisplayName(cap.resolvedBackendId)
-                    + "・可用\n" + CleanupMode.getActionKindLabel(cap.actionKind));
+            if (CleanupMode.NATIVE_BG.equals(cap.resolvedBackendId)) {
+                ivCleanupStatusIcon.setImageResource(R.drawable.ic_diagnostics);
+                ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.md_primary));
+                tvCleanupCapabilityText.setText(CleanupMode.getDisplayName(cap.resolvedBackendId)
+                        + "・僅快取回收\n不會移除最近任務卡片，結果未驗證");
+            } else {
+                ivCleanupStatusIcon.setImageResource(R.drawable.ic_check_circle);
+                ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.status_success));
+                tvCleanupCapabilityText.setText(CleanupMode.getDisplayName(cap.resolvedBackendId)
+                        + "・可用\n" + CleanupMode.getActionKindLabel(cap.actionKind));
+            }
         } else if (cap.status == CleanupMode.BackendStatus.PERMISSION_REQUIRED
-                || cap.status == CleanupMode.BackendStatus.BACKEND_OFFLINE) {
+                || cap.status == CleanupMode.BackendStatus.BACKEND_OFFLINE
+                || cap.status == CleanupMode.BackendStatus.OEM_INTERFACE_NOT_VERIFIED
+                || cap.status == CleanupMode.BackendStatus.UNKNOWN_ROM) {
             ivCleanupStatusIcon.setImageResource(R.drawable.ic_warning);
             ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.status_warning));
             tvCleanupCapabilityText.setText(cap.explanation);
@@ -343,12 +366,18 @@ public class LaunchManagerFragment extends Fragment {
             tvCleanupCapabilityText.setText(cap.explanation);
         }
 
+        if (btnFytOemDiagnostics != null) {
+            btnFytOemDiagnostics.setText(FytDiagnosticManager.hasPendingSession(ctx)
+                    ? "繼續 FYT 診斷" : "FYT 原廠診斷");
+        }
+
         CleanupMode.CleanupResult last = PrefsManager.getLastCleanupResult(ctx);
         if (last == null) {
             tvLastCleanupSummary.setText("最近一次清理：尚未執行");
         } else {
             String timeStr = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(last.wallTimeMs));
-            tvLastCleanupSummary.setText("最近一次清理（" + timeStr + "）：" + last.summaryReason);
+            tvLastCleanupSummary.setText("最近一次清理（" + timeStr + "）\n"
+                    + last.toUiEvidenceLine() + "\n" + last.summaryReason);
         }
     }
 
@@ -468,6 +497,13 @@ public class LaunchManagerFragment extends Fragment {
             notifyUserInteracted();
             showDiagnosticLogsDialog();
         });
+
+        if (btnFytOemDiagnostics != null) {
+            btnFytOemDiagnostics.setOnClickListener(v -> {
+                notifyUserInteracted();
+                showFytOemDiagnosticsSheet();
+            });
+        }
     }
 
     private void notifyUserInteracted() {
@@ -699,7 +735,10 @@ public class LaunchManagerFragment extends Fragment {
         sheet.getBehavior().setSkipCollapsed(true);
 
         RadioGroup rgMode = sheetView.findViewById(R.id.rgCleanupMode);
+        RadioButton rbModeFytOem = sheetView.findViewById(R.id.rbModeFytOem);
         TextView tvModeAutoNote = sheetView.findViewById(R.id.tvModeAutoNote);
+        TextView tvModeFytOemNote = sheetView.findViewById(R.id.tvModeFytOemNote);
+        MaterialButton btnOpenFytDiag = sheetView.findViewById(R.id.btnOpenFytDiagnosticsFromSheet);
         TextView tvModeNativeNote = sheetView.findViewById(R.id.tvModeNativeNote);
         TextView tvModeRecentsNote = sheetView.findViewById(R.id.tvModeRecentsNote);
         TextView tvModeShizukuNote = sheetView.findViewById(R.id.tvModeShizukuNote);
@@ -722,6 +761,8 @@ public class LaunchManagerFragment extends Fragment {
                     CleanupEngine.inspectEnvironment(ctx, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
             CleanupCapabilityEvaluator.ResolutionResult autoRes =
                     CleanupCapabilityEvaluator.resolve(CleanupMode.AUTO, env);
+            CleanupCapabilityEvaluator.BackendAssessment fytA =
+                    CleanupCapabilityEvaluator.assessConcreteBackend(CleanupMode.FYT_OEM, env);
             CleanupCapabilityEvaluator.BackendAssessment nativeA =
                     CleanupCapabilityEvaluator.assessConcreteBackend(CleanupMode.NATIVE_BG, env);
             CleanupCapabilityEvaluator.BackendAssessment recentsA =
@@ -730,6 +771,8 @@ public class LaunchManagerFragment extends Fragment {
                     CleanupCapabilityEvaluator.assessConcreteBackend(CleanupMode.SHIZUKU, env);
 
             tvModeAutoNote.setText(autoRes.explanation);
+            rbModeFytOem.setEnabled(fytA.executableNow);
+            tvModeFytOemNote.setText("[" + fytA.statusBadge + "] " + fytA.detail);
             tvModeNativeNote.setText("[" + nativeA.statusBadge + "] " + nativeA.detail);
             tvModeRecentsNote.setText("[" + recentsA.statusBadge + "] " + recentsA.detail);
             tvModeShizukuNote.setText("[" + shizukuA.statusBadge + "] " + shizukuA.detail);
@@ -746,7 +789,9 @@ public class LaunchManagerFragment extends Fragment {
         refreshCapabilityNotes.run();
 
         String savedMode = PrefsManager.getPreLaunchCleanupMode(ctx);
-        if (CleanupMode.NATIVE_BG.equals(savedMode)) {
+        if (CleanupMode.FYT_OEM.equals(savedMode) && rbModeFytOem.isEnabled()) {
+            rgMode.check(R.id.rbModeFytOem);
+        } else if (CleanupMode.NATIVE_BG.equals(savedMode)) {
             rgMode.check(R.id.rbModeNative);
         } else if (CleanupMode.RECENTS_A11Y.equals(savedMode)) {
             rgMode.check(R.id.rbModeRecentsA11y);
@@ -758,11 +803,19 @@ public class LaunchManagerFragment extends Fragment {
 
         rgMode.setOnCheckedChangeListener((g, id) -> {
             String m = CleanupMode.AUTO;
-            if (id == R.id.rbModeNative) m = CleanupMode.NATIVE_BG;
+            if (id == R.id.rbModeFytOem) {
+                if (!rbModeFytOem.isEnabled()) return;
+                m = CleanupMode.FYT_OEM;
+            } else if (id == R.id.rbModeNative) m = CleanupMode.NATIVE_BG;
             else if (id == R.id.rbModeRecentsA11y) m = CleanupMode.RECENTS_A11Y;
             else if (id == R.id.rbModeShizuku) m = CleanupMode.SHIZUKU;
             PrefsManager.setPreLaunchCleanupMode(ctx, m);
             refreshDynamicState();
+        });
+
+        btnOpenFytDiag.setOnClickListener(v -> {
+            sheet.dismiss();
+            showFytOemDiagnosticsSheet();
         });
 
         btnGrantRecents.setOnClickListener(v -> showRecentsAccessibilityDisclosureAndOpenSettings());
@@ -962,6 +1015,316 @@ public class LaunchManagerFragment extends Fragment {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    // endregion
+
+    // region FYT OEM Cleanup Diagnostics BottomSheet
+
+    public void showFytOemDiagnosticsSheet() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+
+        dismissActiveBottomSheet();
+        BottomSheetDialog sheet = new BottomSheetDialog(ctx);
+        activeBottomSheet = sheet;
+        sheet.setOnDismissListener(d -> {
+            if (activeBottomSheet == sheet) activeBottomSheet = null;
+        });
+
+        View sheetView = LayoutInflater.from(ctx).inflate(R.layout.dialog_fyt_diagnostics, null);
+        sheet.setContentView(sheetView);
+        sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        sheet.getBehavior().setSkipCollapsed(true);
+
+        TextView tvStage = sheetView.findViewById(R.id.tvFytDiagStageTitle);
+        TextView tvRomInfo = sheetView.findViewById(R.id.tvFytDiagRomInfo);
+        TextView tvPermHint = sheetView.findViewById(R.id.tvFytDiagPermissionHint);
+        TextView tvSelectedApps = sheetView.findViewById(R.id.tvFytDiagSelectedApps);
+
+        MaterialButton btnPickApps = sheetView.findViewById(R.id.btnFytDiagPickApps);
+        MaterialButton btnStartBaseline = sheetView.findViewById(R.id.btnFytDiagStartBaseline);
+        MaterialButton btnCompleteOem = sheetView.findViewById(R.id.btnFytDiagCompleteOem);
+        MaterialButton btnRunAppCompare = sheetView.findViewById(R.id.btnFytDiagRunAppCompare);
+        MaterialButton btnRecordAppCompare = sheetView.findViewById(R.id.btnFytDiagRecordAppCompare);
+        MaterialButton btnPreview = sheetView.findViewById(R.id.btnFytDiagPreview);
+        MaterialButton btnExportJson = sheetView.findViewById(R.id.btnFytDiagExportJson);
+        MaterialButton btnExportTxt = sheetView.findViewById(R.id.btnFytDiagExportTxt);
+        MaterialButton btnDelete = sheetView.findViewById(R.id.btnFytDiagDelete);
+        MaterialButton btnClose = sheetView.findViewById(R.id.btnFytDiagClose);
+
+        final Set<String> draftSelectedApps = new LinkedHashSet<>();
+        FytCleanupDiagnosticSession initial = FytDiagnosticManager.loadSession(ctx);
+        if (initial != null && !initial.selectedTestPackages.isEmpty()) {
+            draftSelectedApps.addAll(initial.selectedTestPackages);
+        }
+
+        Runnable refreshSheet = () -> {
+            FytCleanupDiagnosticSession session = FytDiagnosticManager.loadSession(ctx);
+            FytOemEnvironmentInspector.DeviceSignals signals = FytOemEnvironmentInspector.inspectDevice(ctx);
+            FytOemEnvironmentInspector.FytOemAssessment assess = FytOemEnvironmentInspector.evaluate(signals);
+            boolean hasUsage = AppLaunchReliabilityHelper.hasUsageStatsPermission(ctx);
+
+            tvRomInfo.setText("裝置：" + assess.romSummary
+                    + "｜FYT 偵測：" + assess.badgeText
+                    + "｜系統 OEM 套件數：" + signals.detectedOemPackages.size());
+            tvPermHint.setText(hasUsage
+                    ? "已授權「使用情況存取」：將於完成原廠清理時一併記錄該時段進入前景的套件名稱。"
+                    : "未授權「使用情況存取」（選用）：仍可正常記錄 ROM、FLAG_STOPPED 與自身存活狀態，但無法自動觀測原廠清理按鈕套件。");
+
+            if (session == null || !session.hasExportableData()) {
+                tvStage.setText("狀態：尚未開始（請先選取 2–3 個無害測試 App）");
+            } else {
+                String recoveredNote = session.diagAppRestartedDuringOemClean
+                        ? "\n★ 偵測到原廠清理曾終止本程式，已自動還原前測紀錄。" : "";
+                tvStage.setText("狀態：" + FytCleanupDiagnosticSession.getStageLabel(session.stage)
+                        + "（會話 " + session.sessionId + "）" + recoveredNote);
+            }
+
+            List<String> activePkgs = (session != null && !session.selectedTestPackages.isEmpty())
+                    ? session.selectedTestPackages : new ArrayList<>(draftSelectedApps);
+            btnPickApps.setText("選擇測試 App (" + activePkgs.size() + ")");
+            if (activePkgs.isEmpty()) {
+                tvSelectedApps.setText("尚未選取。請先開啟 2–3 個無害一般 App（勿選導航、通話、音樂或原廠服務）後於此勾選。");
+            } else {
+                tvSelectedApps.setText("選定測試 App：" + joinStrings(activePkgs, "、"));
+            }
+
+            boolean hasSavedSession = session != null && session.hasExportableData();
+            boolean canCompleteOem = session != null
+                    && FytCleanupDiagnosticSession.STAGE_WAITING_OEM_CLEAN.equals(session.stage);
+            boolean canRunAppCompare = session != null
+                    && (FytCleanupDiagnosticSession.STAGE_OEM_CLEAN_DONE.equals(session.stage)
+                    || FytCleanupDiagnosticSession.STAGE_COMPLETED.equals(session.stage));
+            boolean canFinishAppCompare = session != null
+                    && FytCleanupDiagnosticSession.STAGE_WAITING_APP_COMPARE.equals(session.stage);
+
+            btnCompleteOem.setEnabled(canCompleteOem);
+            btnRunAppCompare.setEnabled(canRunAppCompare);
+            btnRecordAppCompare.setEnabled(canFinishAppCompare);
+            btnPreview.setEnabled(hasSavedSession);
+            btnExportJson.setEnabled(hasSavedSession);
+            btnExportTxt.setEnabled(hasSavedSession);
+            btnDelete.setEnabled(hasSavedSession);
+        };
+        refreshSheet.run();
+
+        btnPickApps.setOnClickListener(v -> showMultiPackagePickerDialog(
+                "選擇 2–3 個無害普通測試 App（勿選導航／通話／音樂）",
+                draftSelectedApps,
+                updated -> {
+                    draftSelectedApps.clear();
+                    int count = 0;
+                    for (String p : updated) {
+                        if (count >= 5) break;
+                        draftSelectedApps.add(p);
+                        count++;
+                    }
+                    refreshSheet.run();
+                }));
+
+        btnStartBaseline.setOnClickListener(v -> {
+            if (draftSelectedApps.isEmpty()) {
+                Toast.makeText(ctx, "請先選擇 1–3 個無害普通測試 App（建議先開啟它們再按開始紀錄）",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            FytDiagnosticManager.startOemBaseline(ctx, new ArrayList<>(draftSelectedApps));
+            refreshSheet.run();
+            refreshDynamicState();
+            Toast.makeText(ctx,
+                    "已保存前測基準！請現在手動點一次車機原廠清理，完成後返回按「完成原廠清理」。",
+                    Toast.LENGTH_LONG).show();
+        });
+
+        btnCompleteOem.setOnClickListener(v -> promptOemUserObservationAndComplete(ctx, () -> {
+            refreshSheet.run();
+            refreshDynamicState();
+        }));
+
+        btnRunAppCompare.setOnClickListener(v -> {
+            FytDiagnosticManager.startAppComparisonBaseline(ctx);
+            refreshSheet.run();
+            refreshDynamicState();
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).triggerManualCleanupTest();
+            }
+            Toast.makeText(ctx,
+                    "已開始同條件 FYT-AutoStart 清理測試；待清理結束後請點「完成對照紀錄」。",
+                    Toast.LENGTH_LONG).show();
+        });
+
+        btnRecordAppCompare.setOnClickListener(v -> promptAppCompareObservationAndComplete(ctx, () -> {
+            refreshSheet.run();
+            refreshDynamicState();
+        }));
+
+        btnPreview.setOnClickListener(v -> {
+            FytCleanupDiagnosticSession session = FytDiagnosticManager.loadSession(ctx);
+            if (session == null) return;
+            new MaterialAlertDialogBuilder(ctx)
+                    .setTitle("FYT 原廠清理診斷內容預覽")
+                    .setMessage(session.toReadableSummary())
+                    .setPositiveButton("關閉", null)
+                    .show();
+        });
+
+        btnExportJson.setOnClickListener(v -> {
+            String dateStr = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date());
+            exportFytDiagJsonLauncher.launch("FYT-OEM-Diag-" + dateStr + ".json");
+        });
+
+        btnExportTxt.setOnClickListener(v -> {
+            String dateStr = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date());
+            exportFytDiagTxtLauncher.launch("FYT-OEM-Diag-" + dateStr + ".txt");
+        });
+
+        btnDelete.setOnClickListener(v -> new MaterialAlertDialogBuilder(ctx)
+                .setTitle("清除本機 FYT 診斷紀錄？")
+                .setMessage("將刪除已保存的前後測試紀錄，不影響您的啟動清單或清理設定。")
+                .setPositiveButton("清除", (d, w) -> {
+                    FytDiagnosticManager.clearSession(ctx);
+                    draftSelectedApps.clear();
+                    refreshSheet.run();
+                    refreshDynamicState();
+                    Toast.makeText(ctx, "已清除本機 FYT 診斷紀錄", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show());
+
+        btnClose.setOnClickListener(v -> sheet.dismiss());
+        sheet.show();
+    }
+
+    private void promptOemUserObservationAndComplete(Context ctx, Runnable onCompleted) {
+        final String[] locations = new String[]{
+                "狀態列／導覽列一鍵清理鈕",
+                "原廠桌面加速／清理捷徑",
+                "最近任務畫面內「全部清除」鈕",
+                "車機懸浮球／快捷面板",
+                "其他位置／不確定"
+        };
+        final String[] recentsOutcomes = new String[]{
+                "卡片全部消失",
+                "卡片部分消失",
+                "卡片未消失",
+                "未檢查"
+        };
+        final String[] reopenOutcomes = new String[]{
+                "測試 App 重新冷啟動（疑已終止）",
+                "保持原畫面（疑未終止）",
+                "尚未重開／不確定"
+        };
+
+        LinearLayout layout = new LinearLayout(ctx);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad / 2, pad, 0);
+
+        final int[] chosenLoc = new int[]{0};
+        final int[] chosenRec = new int[]{0};
+        final int[] chosenReopen = new int[]{2};
+
+        layout.addView(makeChoiceLabel(ctx, "1. 您剛才按的原廠清理按鈕位於："));
+        layout.addView(makeRadioChoices(ctx, locations, chosenLoc));
+        layout.addView(makeChoiceLabel(ctx, "2. 原廠清理後，最近任務卡片（RECENTS）："));
+        layout.addView(makeRadioChoices(ctx, recentsOutcomes, chosenRec));
+        layout.addView(makeChoiceLabel(ctx, "3. 重開測試 App 時的現象（選填）："));
+        layout.addView(makeRadioChoices(ctx, reopenOutcomes, chosenReopen));
+
+        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(ctx);
+        scroll.addView(layout);
+
+        new MaterialAlertDialogBuilder(ctx)
+                .setTitle("完成原廠清理後測紀錄")
+                .setView(scroll)
+                .setPositiveButton("儲存後測", (d, w) -> {
+                    FytCleanupDiagnosticSession done = FytDiagnosticManager.completeOemClean(
+                            ctx,
+                            locations[chosenLoc[0]],
+                            recentsOutcomes[chosenRec[0]],
+                            reopenOutcomes[chosenReopen[0]]);
+                    if (done != null) {
+                        String msg = done.diagAppRestartedDuringOemClean
+                                ? "已記錄後測（確認原廠清理曾終止本 App，前測已成功銜接）"
+                                : "已記錄原廠清理後測，可匯出或繼續同條件 App 對照";
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+                    }
+                    onCompleted.run();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void promptAppCompareObservationAndComplete(Context ctx, Runnable onCompleted) {
+        final String[] recentsOutcomes = new String[]{
+                "卡片未消失",
+                "卡片部分消失",
+                "卡片全部消失",
+                "未檢查"
+        };
+        final int[] chosen = new int[]{0};
+        new MaterialAlertDialogBuilder(ctx)
+                .setTitle("完成 FYT-AutoStart 同條件對照")
+                .setSingleChoiceItems(recentsOutcomes, 0, (d, which) -> chosen[0] = which)
+                .setPositiveButton("儲存對照結果", (d, w) -> {
+                    FytDiagnosticManager.completeAppComparison(
+                            ctx,
+                            PrefsManager.getLastCleanupResult(ctx),
+                            recentsOutcomes[chosen[0]]);
+                    Toast.makeText(ctx, "已完成雙組對照，請至步驟 4 檢視並匯出 JSON／摘要", Toast.LENGTH_LONG).show();
+                    onCompleted.run();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private TextView makeChoiceLabel(Context ctx, String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextSize(14f);
+        tv.setPadding(0, (int) (10 * getResources().getDisplayMetrics().density), 0, 4);
+        return tv;
+    }
+
+    private RadioGroup makeRadioChoices(Context ctx, String[] items, int[] holder) {
+        RadioGroup rg = new RadioGroup(ctx);
+        for (int i = 0; i < items.length; i++) {
+            RadioButton rb = new RadioButton(ctx);
+            rb.setId(View.generateViewId());
+            rb.setText(items[i]);
+            final int idx = i;
+            rb.setOnClickListener(v -> holder[0] = idx);
+            rg.addView(rb);
+            if (i == holder[0]) {
+                rg.check(rb.getId());
+            }
+        }
+        return rg;
+    }
+
+    private void writeFytDiagnosticSessionToUri(Uri uri, boolean asJson) {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        FytCleanupDiagnosticSession session = FytDiagnosticManager.loadSession(ctx);
+        if (session == null || !session.hasExportableData()) {
+            Toast.makeText(ctx, "目前沒有可匯出的 FYT 診斷紀錄", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            String content = asJson ? session.toJson().toString(2) : session.toReadableSummary();
+            try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
+                if (os != null) {
+                    os.write(content.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                }
+            }
+            Toast.makeText(ctx, asJson
+                    ? "已匯出 FYT 診斷 JSON（不含帳密與螢幕個資）"
+                    : "已匯出 FYT 診斷繁中摘要（不含帳密與螢幕個資）", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(ctx, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     // endregion

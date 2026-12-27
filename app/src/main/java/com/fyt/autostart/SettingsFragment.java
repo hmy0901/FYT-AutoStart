@@ -277,6 +277,12 @@ public class SettingsFragment extends Fragment {
             exportDiagLauncher.launch("FYT-AutoStart-Diagnostics-" + dateStr + ".txt");
         });
 
+        view.findViewById(R.id.btnOpenFytDiagnosticsFromSettings).setOnClickListener(v -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openFytDiagnosticsSheet();
+            }
+        });
+
         view.findViewById(R.id.btnOpenGithub).setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,

@@ -706,10 +706,14 @@ public final class BackgroundCleanupPolicy {
             if (pm.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)) {
                 return true;
             }
-            // Check known FYT / SYU core service package without fabricating non-standard broadcasts
+            // Check known FYT / SYU core service package ONLY when installed as a system package
+            // (never blindly trust a third-party app whose name contains syu/fyt)
             try {
-                pm.getPackageInfo("com.syu.ms", 0);
-                return true;
+                ApplicationInfo ai = pm.getApplicationInfo("com.syu.ms", 0);
+                if (ai != null && ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                        || (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0)) {
+                    return true;
+                }
             } catch (PackageManager.NameNotFoundException ignored) {
             }
         } catch (Exception ignored) {

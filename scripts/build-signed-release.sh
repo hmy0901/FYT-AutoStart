@@ -131,10 +131,18 @@ if [ "$MIN_SDK" != "$EXPECTED_MIN_SDK" ] || [ "$TARGET_SDK" != "$EXPECTED_TARGET
   exit 1
 fi
 
-mkdir -p "$REPO_ROOT/releases"
-OUT_APK="$REPO_ROOT/releases/FYT-AutoStart-v${VER_NAME}.apk"
+if [ "${CANDIDATE_BUILD:-0}" = "1" ]; then
+  OUT_DIR="$REPO_ROOT/releases/candidates"
+  mkdir -p "$OUT_DIR"
+  OUT_APK="$OUT_DIR/FYT-AutoStart-v${VER_NAME}-local-candidate.apk"
+else
+  OUT_DIR="$REPO_ROOT/releases"
+  mkdir -p "$OUT_DIR"
+  OUT_APK="$OUT_DIR/FYT-AutoStart-v${VER_NAME}.apk"
+fi
 cp -f "$SIGNED_APK" "$OUT_APK"
+(cd "$OUT_DIR" && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
 
-echo "[INFO] Signed release artifact ready:"
+echo "[INFO] Signed artifact ready:"
 sha256sum "$OUT_APK"
 echo "[OK] All signature, metadata, and compatibility checks passed."

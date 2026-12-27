@@ -29,19 +29,23 @@ public final class NativeBackgroundCleanupBackend implements CleanupMode.Cleanup
     public CleanupMode.CleanupResult execute(Context context, CleanupMode.CleanupRequest request) {
         long wallStart = System.currentTimeMillis();
         long monoStart = SystemClock.elapsedRealtime();
+        String sessionId = CleanupMode.formatSessionId(request.sessionToken, wallStart);
 
         if (!CleanupCapabilityEvaluator.isNativeBackgroundKillSupported(Build.VERSION.SDK_INT)) {
             return new CleanupMode.CleanupResult(
+                    sessionId,
                     wallStart,
                     request.triggerSource,
                     request.requestedMode,
                     CleanupMode.NATIVE_BG,
                     CleanupMode.ACTION_KIND_NONE,
+                    CleanupMode.EFFECT_NONE,
                     request.scope,
                     CleanupMode.BackendStatus.UNSUPPORTED,
-                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0,
                     false, false,
                     SystemClock.elapsedRealtime() - monoStart,
+                    "API " + Build.VERSION.SDK_INT + " 系統限制，未呼叫 killBackgroundProcesses()",
                     "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT
                             + ") 禁止第三方 App 回收其他 App 背景程序，未呼叫無效 API。",
                     "依據 Android 14+ 官方行為變更，ActivityManager.killBackgroundProcesses() 僅能作用於自身套件。",
@@ -51,15 +55,17 @@ public final class NativeBackgroundCleanupBackend implements CleanupMode.Cleanup
         }
 
         String limitation = "Android " + Build.VERSION.RELEASE + " 一般權限僅能呼叫 killBackgroundProcesses() "
-                + "請求回收快取背景程序，無法強制停止前景服務、無法移除最近任務卡片，且無法驗證他廠程序是否已終止。";
+                + "請求回收快取背景程序：不會移除最近任務卡片、不會停止前景或綁定服務，且無法驗證他廠程序是否已終止。";
 
         ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (am == null) {
             return new CleanupMode.CleanupResult(
-                    wallStart, request.triggerSource, request.requestedMode, CleanupMode.NATIVE_BG,
-                    CleanupMode.ACTION_KIND_BG_RECLAIM, request.scope, CleanupMode.BackendStatus.BACKEND_OFFLINE,
-                    0, 0, 0, 0, 0, 1, false, false,
+                    sessionId, wallStart, request.triggerSource, request.requestedMode, CleanupMode.NATIVE_BG,
+                    CleanupMode.ACTION_KIND_BG_RECLAIM, CleanupMode.EFFECT_PROCESS_RECLAIM,
+                    request.scope, CleanupMode.BackendStatus.BACKEND_OFFLINE,
+                    0, 0, 0, 0, 0, 0, 0, 1, false, false,
                     SystemClock.elapsedRealtime() - monoStart,
+                    "ActivityManager 為 null",
                     "無法取得系統 ActivityManager 服務",
                     limitation,
                     Collections.singletonList(new CleanupMode.CleanupItemResult(
@@ -152,26 +158,31 @@ public final class NativeBackgroundCleanupBackend implements CleanupMode.Cleanup
         } else if (candidates == 0) {
             reason = "無符合條件的可清理一般背景 App";
         } else {
-            reason = "已對 " + attempted + " 個背景 App 送出回收請求（結果無法於一般權限驗證）";
+            reason = "已對 " + attempted + " 個背景 App 送出快取回收請求（卡片不會移除、程序結果未驗證）";
         }
 
         return new CleanupMode.CleanupResult(
+                sessionId,
                 wallStart,
                 request.triggerSource,
                 request.requestedMode,
                 CleanupMode.NATIVE_BG,
                 CleanupMode.ACTION_KIND_BG_RECLAIM,
+                CleanupMode.EFFECT_PROCESS_RECLAIM,
                 request.scope,
                 CleanupMode.BackendStatus.AVAILABLE,
                 candidates,
                 excluded,
                 attempted,
                 0,
+                0,
+                0,
                 unverified,
                 failed,
                 cancelled,
                 timedOut,
                 durationMs,
+                "一般權限無法取得他廠 PID 或任務清單（RECENTS=0 未操作, PROCESS=" + attempted + " 筆已送出未驗證）",
                 reason,
                 limitation,
                 itemResults);
