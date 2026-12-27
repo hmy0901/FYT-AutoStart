@@ -1,0 +1,120 @@
+package com.fyt.autostart;
+
+import org.junit.Test;
+
+import java.util.Collections;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class GitHubUpdateManagerTest {
+
+    private static final String SAMPLE_RELEASES_JSON = "["
+            + "{\"tag_name\":\"v1.4.0-draft\",\"draft\":true,\"prerelease\":false,\"body\":\"draft\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.4.0.apk\",\"browser_download_url\":\"https://example.com/1.4.0.apk\"}]},"
+            + "{\"tag_name\":\"v1.3.0-beta.10\",\"draft\":false,\"prerelease\":true,\"body\":\"beta 10\","
+            + "\"assets\":["
+            + "{\"name\":\"FYT-AutoStart-v1.3.0-beta.10-unsigned.apk\",\"browser_download_url\":\"https://example.com/unsigned.apk\"},"
+            + "{\"name\":\"FYT-AutoStart-v1.3.0-beta.10.apk\",\"browser_download_url\":\"https://example.com/beta10.apk\"}"
+            + "]},"
+            + "{\"tag_name\":\"v1.3.0-beta.2\",\"draft\":false,\"prerelease\":true,\"body\":\"beta 2\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.apk\",\"browser_download_url\":\"https://example.com/beta2.apk\"}]},"
+            + "{\"tag_name\":\"v1.3.0-beta.1\",\"draft\":false,\"prerelease\":false,\"body\":\"mislabeled beta\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.1.apk\",\"browser_download_url\":\"https://example.com/beta1.apk\"}]},"
+            + "{\"tag_name\":\"v1.2.4\",\"draft\":false,\"prerelease\":false,\"body\":\"only unsigned\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.2.4-unsigned.apk\",\"browser_download_url\":\"https://example.com/1.2.4-unsigned.apk\"}]},"
+            + "{\"tag_name\":\"v1.2.3\",\"draft\":false,\"prerelease\":false,\"body\":\"stable 1.2.3\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.2.3.apk\",\"browser_download_url\":\"https://example.com/1.2.3.apk\"}]},"
+            + "{\"tag_name\":\"not-a-version\",\"draft\":false,\"prerelease\":false,\"body\":\"bad tag\","
+            + "\"assets\":[{\"name\":\"FYT-AutoStart-bad.apk\",\"browser_download_url\":\"https://example.com/bad.apk\"}]}"
+            + "]";
+
+    @Test
+    public void semVerComparisonHandlesStableAndDoubleDigitBetaCorrectly() {
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0", "1.3.0-beta.10") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.10", "1.3.0-beta.2") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.2", "1.3.0-beta.1") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.1", "1.2.3") > 0);
+        assertEquals(0, GitHubUpdateManager.compareVersions("v1.3.0-beta.1", "1.3.0-beta.1"));
+        assertEquals(0, GitHubUpdateManager.compareVersions("1.3.0-beta.1-debug", "1.3.0-beta.1"));
+    }
+
+    @Test
+    public void stableChannelSkipsDraftPrereleaseAndUnsignedAssets() throws Exception {
+        GitHubUpdateManager.ReleaseInfo best =
+                GitHubUpdateManager.selectBestRelease(SAMPLE_RELEASES_JSON, "1.2.2", false);
+        assertNotNull(best);
+        assertEquals("v1.2.3", best.tagName);
+        assertFalse(best.isPrerelease);
+        assertEquals("FYT-AutoStart-v1.2.3.apk", best.apkFileName);
+
+        // On 1.2.3 with Beta OFF: no update (beta.1, beta.2, beta.10, draft, and unsigned 1.2.4 all skipped)
+        assertNull(GitHubUpdateManager.selectBestRelease(SAMPLE_RELEASES_JSON, "1.2.3", false));
+    }
+
+    @Test
+    public void betaChannelPicksBeta10OverBeta2AndSkipsUnsignedAsset() throws Exception {
+        GitHubUpdateManager.ReleaseInfo best =
+                GitHubUpdateManager.selectBestRelease(SAMPLE_RELEASES_JSON, "1.2.3", true);
+        assertNotNull(best);
+        assertEquals("v1.3.0-beta.10", best.tagName);
+        assertTrue(best.isPrerelease);
+        assertEquals("FYT-AutoStart-v1.3.0-beta.10.apk", best.apkFileName);
+    }
+
+    @Test
+    public void disablingBetaDoesNotForceDowngradeFromBetaBuild() throws Exception {
+        // User is on 1.3.0-beta.1 and turns OFF Beta updates; latest stable is 1.2.3 -> must NOT downgrade
+        assertNull(GitHubUpdateManager.selectBestRelease(SAMPLE_RELEASES_JSON, "1.3.0-beta.1", false));
+
+        // When 1.3.0 stable arrives, Beta OFF upgrades cleanly from 1.3.0-beta.1 to 1.3.0
+        String withStable130 = "["
+                + "{\"tag_name\":\"v1.3.0\",\"draft\":false,\"prerelease\":false,\"body\":\"stable 1.3.0\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0.apk\",\"browser_download_url\":\"https://example.com/1.3.0.apk\"}]}"
+                + "]";
+        GitHubUpdateManager.ReleaseInfo upgrade =
+                GitHubUpdateManager.selectBestRelease(withStable130, "1.3.0-beta.1", false);
+        assertNotNull(upgrade);
+        assertEquals("v1.3.0", upgrade.tagName);
+    }
+
+    @Test
+    public void apkMetadataVerificationRejectsMismatchedPackageVersionAndSignature() {
+        Set<String> prodCert = Collections.singleton("AABBCCDD11223344");
+        Set<String> otherCert = Collections.singleton("9988776655443322");
+
+        // Valid upgrade
+        assertTrue(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 6, "1.2.3", prodCert,
+                "com.fyt.autostart", 7, "1.3.0-beta.1", prodCert).valid);
+
+        // Wrong package name
+        assertFalse(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 6, "1.2.3", prodCert,
+                "com.evil.spoof", 7, "1.3.0-beta.1", prodCert).valid);
+
+        // Equal or lower versionCode
+        assertFalse(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 7, "1.3.0-beta.1", prodCert,
+                "com.fyt.autostart", 7, "1.3.0-beta.2", prodCert).valid);
+
+        // Lower versionName
+        assertFalse(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 7, "1.3.0-beta.2", prodCert,
+                "com.fyt.autostart", 8, "1.3.0-beta.1", prodCert).valid);
+
+        // Incompatible signature
+        assertFalse(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 6, "1.2.3", prodCert,
+                "com.fyt.autostart", 7, "1.3.0-beta.1", otherCert).valid);
+
+        // Unsigned APK (empty cert set)
+        assertFalse(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 6, "1.2.3", prodCert,
+                "com.fyt.autostart", 7, "1.3.0-beta.1", Collections.emptySet()).valid);
+    }
+}

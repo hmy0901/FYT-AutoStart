@@ -59,6 +59,7 @@ public class NetworkToolsTabFragment extends Fragment {
     private TextView tvA11yAssistStatus;
 
     private TextView tvCurrentVersion;
+    private TextView tvUpdateChannelStatus;
     private SwitchCompat switchAutoCheckUpdate;
     private SwitchCompat switchAutoDownloadInstall;
     private SwitchCompat switchIncludeBeta;
@@ -115,6 +116,7 @@ public class NetworkToolsTabFragment extends Fragment {
         tvA11yAssistStatus = view.findViewById(R.id.tvA11yAssistStatus);
 
         tvCurrentVersion = view.findViewById(R.id.tvCurrentVersion);
+        tvUpdateChannelStatus = view.findViewById(R.id.tvUpdateChannelStatus);
         switchAutoCheckUpdate = view.findViewById(R.id.switchAutoCheckUpdate);
         switchAutoDownloadInstall = view.findViewById(R.id.switchAutoDownloadInstall);
         switchIncludeBeta = view.findViewById(R.id.switchIncludeBeta);
@@ -160,9 +162,20 @@ public class NetworkToolsTabFragment extends Fragment {
 
         switchAutoCheckUpdate.setChecked(PrefsManager.isAutoCheckUpdateEnabled(ctx));
         switchAutoDownloadInstall.setChecked(PrefsManager.isAutoDownloadInstallEnabled(ctx));
-        switchIncludeBeta.setChecked(PrefsManager.isIncludeBetaUpdatesEnabled(ctx));
+        boolean includeBeta = PrefsManager.isIncludeBetaUpdatesEnabled(ctx);
+        switchIncludeBeta.setChecked(includeBeta);
+        updateChannelStatusLabel(includeBeta);
 
         attachSwitchListeners();
+    }
+
+    private void updateChannelStatusLabel(boolean includeBeta) {
+        if (tvUpdateChannelStatus == null) return;
+        if (includeBeta) {
+            tvUpdateChannelStatus.setText("目前頻道：正式版 + Beta 測試版（優先安裝較新版本）");
+        } else {
+            tvUpdateChannelStatus.setText("目前頻道：僅正式版（關閉 Beta 不會強制降級）");
+        }
     }
 
     private void detachSwitchListeners() {
@@ -184,7 +197,10 @@ public class NetworkToolsTabFragment extends Fragment {
         switchGeminiDirectMode.setOnCheckedChangeListener((b, c) -> PrefsManager.setGeminiDirectVoiceMode(ctx, c));
         switchAutoCheckUpdate.setOnCheckedChangeListener((b, c) -> PrefsManager.setAutoCheckUpdateEnabled(ctx, c));
         switchAutoDownloadInstall.setOnCheckedChangeListener((b, c) -> PrefsManager.setAutoDownloadInstallEnabled(ctx, c));
-        switchIncludeBeta.setOnCheckedChangeListener((b, c) -> PrefsManager.setIncludeBetaUpdatesEnabled(ctx, c));
+        switchIncludeBeta.setOnCheckedChangeListener((b, c) -> {
+            PrefsManager.setIncludeBetaUpdatesEnabled(ctx, c);
+            updateChannelStatusLabel(c);
+        });
     }
 
     private void setupListeners(View view) {

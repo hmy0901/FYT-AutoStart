@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">FYT 開機序列啟動 (Debug)</string>
+    <string name="gemini_shortcut_label">啟動 Gemini 語音 (Debug)</string>
+</resources>

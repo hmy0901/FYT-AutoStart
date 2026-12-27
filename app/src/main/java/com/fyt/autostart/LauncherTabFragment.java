@@ -47,10 +47,16 @@ public class LauncherTabFragment extends Fragment {
 
     private TextView tvOverlayStatus;
     private TextView tvBatteryStatus;
+    private TextView tvUsageStatus;
     private TextView tvQueueTitle;
     private TextView tvEmptyHint;
     private SwitchCompat switchAutoStart;
     private CheckBox cbReturnHome;
+    private SwitchCompat switchPreLaunchCleanup;
+    private LinearLayout layoutCleanupOptions;
+    private RadioGroup rgCleanupScope;
+    private RadioGroup rgCleanupWait;
+    private SwitchCompat switchAutoRetryLaunch;
     private RecyclerView rvLaunchQueue;
 
     private List<LaunchItem> launchQueue = new ArrayList<>();
@@ -68,10 +74,16 @@ public class LauncherTabFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         tvOverlayStatus = view.findViewById(R.id.tvOverlayStatus);
         tvBatteryStatus = view.findViewById(R.id.tvBatteryStatus);
+        tvUsageStatus = view.findViewById(R.id.tvUsageStatus);
         tvQueueTitle = view.findViewById(R.id.tvQueueTitle);
         tvEmptyHint = view.findViewById(R.id.tvEmptyHint);
         switchAutoStart = view.findViewById(R.id.switchAutoStart);
         cbReturnHome = view.findViewById(R.id.cbReturnHome);
+        switchPreLaunchCleanup = view.findViewById(R.id.switchPreLaunchCleanup);
+        layoutCleanupOptions = view.findViewById(R.id.layoutCleanupOptions);
+        rgCleanupScope = view.findViewById(R.id.rgCleanupScope);
+        rgCleanupWait = view.findViewById(R.id.rgCleanupWait);
+        switchAutoRetryLaunch = view.findViewById(R.id.switchAutoRetryLaunch);
         rvLaunchQueue = view.findViewById(R.id.rvLaunchQueue);
 
         setupQueue(view.getContext());
@@ -90,9 +102,26 @@ public class LauncherTabFragment extends Fragment {
         if (ctx == null || switchAutoStart == null) return;
         switchAutoStart.setOnCheckedChangeListener(null);
         cbReturnHome.setOnCheckedChangeListener(null);
+        switchPreLaunchCleanup.setOnCheckedChangeListener(null);
+        rgCleanupScope.setOnCheckedChangeListener(null);
+        rgCleanupWait.setOnCheckedChangeListener(null);
+        switchAutoRetryLaunch.setOnCheckedChangeListener(null);
 
         switchAutoStart.setChecked(PrefsManager.isAutoStartEnabled(ctx));
         cbReturnHome.setChecked(PrefsManager.isReturnHomeEnabled(ctx));
+
+        boolean cleanupEnabled = PrefsManager.isPreLaunchCleanupEnabled(ctx);
+        switchPreLaunchCleanup.setChecked(cleanupEnabled);
+        layoutCleanupOptions.setVisibility(cleanupEnabled ? View.VISIBLE : View.GONE);
+
+        String scope = PrefsManager.getPreLaunchCleanupScope(ctx);
+        rgCleanupScope.check(BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY.equals(scope)
+                ? R.id.rbCleanupQueueOnly : R.id.rbCleanupAllUser);
+
+        int waitSec = PrefsManager.getPreLaunchCleanupWaitSeconds(ctx);
+        rgCleanupWait.check(waitSecondsToRadioId(waitSec));
+
+        switchAutoRetryLaunch.setChecked(PrefsManager.isAutoRetryFailedLaunchEnabled(ctx));
 
         switchAutoStart.setOnCheckedChangeListener((buttonView, isChecked) -> {
             notifyUserInteracted();
@@ -101,6 +130,31 @@ public class LauncherTabFragment extends Fragment {
         cbReturnHome.setOnCheckedChangeListener((buttonView, isChecked) -> {
             notifyUserInteracted();
             PrefsManager.setReturnHomeEnabled(ctx, isChecked);
+        });
+        switchPreLaunchCleanup.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            notifyUserInteracted();
+            PrefsManager.setPreLaunchCleanupEnabled(ctx, isChecked);
+            layoutCleanupOptions.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+        });
+        rgCleanupScope.setOnCheckedChangeListener((group, checkedId) -> {
+            notifyUserInteracted();
+            String selected = (checkedId == R.id.rbCleanupQueueOnly)
+                    ? BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY
+                    : BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS;
+            PrefsManager.setPreLaunchCleanupScope(ctx, selected);
+        });
+        rgCleanupWait.setOnCheckedChangeListener((group, checkedId) -> {
+            notifyUserInteracted();
+            PrefsManager.setPreLaunchCleanupWaitSeconds(ctx, radioIdToWaitSeconds(checkedId));
+        });
+        switchAutoRetryLaunch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            notifyUserInteracted();
+            PrefsManager.setAutoRetryFailedLaunchEnabled(ctx, isChecked);
+            if (isChecked && !AppLaunchReliabilityHelper.hasUsageStatsPermission(ctx)) {
+                Toast.makeText(ctx,
+                        "提示：建議開啟上方「使用情況存取權限」，以便確認 App 是否成功進入前景並判定重試",
+                        Toast.LENGTH_LONG).show();
+            }
         });
 
         launchQueue.clear();
@@ -218,6 +272,16 @@ public class LauncherTabFragment extends Fragment {
             requestIgnoreBatteryOptimizations();
         });
 
+        view.findViewById(R.id.cardUsagePerm).setOnClickListener(v -> {
+            notifyUserInteracted();
+            requestUsageAccessPermission();
+        });
+
+        view.findViewById(R.id.btnViewDiagnostics).setOnClickListener(v -> {
+            notifyUserInteracted();
+            showDiagnosticLogsDialog();
+        });
+
         view.findViewById(R.id.btnAddApp).setOnClickListener(v -> {
             notifyUserInteracted();
             showAppPickerDialog(-1);
@@ -272,6 +336,78 @@ public class LauncherTabFragment extends Fragment {
             tvBatteryStatus.setText(R.string.perm_missing);
             tvBatteryStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_amber));
         }
+
+        if (tvUsageStatus != null) {
+            boolean usageGranted = AppLaunchReliabilityHelper.hasUsageStatsPermission(ctx);
+            if (usageGranted) {
+                tvUsageStatus.setText("✓ 已授權（可確認 App 是否成功顯示前景）");
+                tvUsageStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_green));
+            } else {
+                tvUsageStatus.setText(R.string.perm_optional_missing);
+                tvUsageStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary));
+            }
+        }
+    }
+
+    private void requestUsageAccessPermission() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            Toast.makeText(ctx, "請於清單中找到本 App 並開啟「允許使用情況存取權」", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(ctx, "無法開啟使用情況存取設定頁面", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showDiagnosticLogsDialog() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        List<String> logs = PrefsManager.getDiagnosticLogs(ctx);
+        String message;
+        if (logs.isEmpty()) {
+            message = "目前尚無啟動診斷紀錄。執行開機啟動或「立即測試序列啟動」後將記錄於此。";
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (int i = logs.size() - 1; i >= 0; i--) {
+                sb.append(logs.get(i)).append('\n');
+            }
+            message = sb.toString().trim();
+        }
+
+        new AlertDialog.Builder(ctx)
+                .setTitle("最近啟動診斷紀錄（最新在最上）")
+                .setMessage(message)
+                .setPositiveButton("關閉", null)
+                .setNeutralButton("清除紀錄", (d, w) -> {
+                    PrefsManager.clearDiagnosticLogs(ctx);
+                    Toast.makeText(ctx, "已清除啟動診斷紀錄", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private static int waitSecondsToRadioId(int seconds) {
+        switch (seconds) {
+            case 1:
+                return R.id.rbWait1;
+            case 3:
+                return R.id.rbWait3;
+            case 5:
+                return R.id.rbWait5;
+            case 10:
+                return R.id.rbWait10;
+            case 2:
+            default:
+                return R.id.rbWait2;
+        }
+    }
+
+    private static int radioIdToWaitSeconds(int radioId) {
+        if (radioId == R.id.rbWait1) return 1;
+        if (radioId == R.id.rbWait3) return 3;
+        if (radioId == R.id.rbWait5) return 5;
+        if (radioId == R.id.rbWait10) return 10;
+        return 2;
     }
 
     private void requestOverlayPermission() {
@@ -315,9 +451,48 @@ public class LauncherTabFragment extends Fragment {
                 break;
             case LaunchItem.TYPE_APP:
             default:
-                showAppPickerDialog(position);
+                showAppOptionsDialog(position, item);
                 break;
         }
+    }
+
+    private void showAppOptionsDialog(int editPosition, LaunchItem item) {
+        Context ctx = getContext();
+        if (ctx == null) return;
+
+        LinearLayout container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad / 2);
+
+        TextView tvInfo = new TextView(ctx);
+        tvInfo.setText(item.getAppName() + "\n" + item.getPackageName());
+        tvInfo.setPadding(0, 0, 0, pad / 2);
+        container.addView(tvInfo);
+
+        CheckBox cbRecreateTask = new CheckBox(ctx);
+        cbRecreateTask.setText("以重建任務模式啟動 (NEW_TASK + CLEAR_TASK)");
+        cbRecreateTask.setChecked(item.isRecreateTask());
+        container.addView(cbRecreateTask);
+
+        TextView tvHint = new TextView(ctx);
+        tvHint.setTextSize(12f);
+        tvHint.setPadding(0, 4, 0, pad / 2);
+        tvHint.setText("僅套用至此 App（例如休眠喚醒後偶發無法顯示的 Google 相簿）；不等於強制停止。");
+        container.addView(tvHint);
+
+        AlertDialog dialog = new AlertDialog.Builder(ctx)
+                .setTitle("應用程式啟動選項")
+                .setView(container)
+                .setPositiveButton("儲存", (d, w) -> {
+                    item.setRecreateTask(cbRecreateTask.isChecked());
+                    PrefsManager.saveLaunchQueue(ctx, launchQueue);
+                    queueAdapter.notifyItemChanged(editPosition);
+                })
+                .setNeutralButton("更換應用程式", (d, w) -> showAppPickerDialog(editPosition))
+                .setNegativeButton("取消", null)
+                .create();
+        dialog.show();
     }
 
     private void showAppPickerDialog(int editPosition) {

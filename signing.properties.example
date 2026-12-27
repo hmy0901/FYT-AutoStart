@@ -1,0 +1,8 @@
+# Copy this file to `signing.properties` (which is gitignored) and fill in the original signing values,
+# or export FYT_KEYSTORE_PATH / FYT_KEYSTORE_PASSWORD / FYT_KEY_ALIAS / FYT_KEY_PASSWORD in your shell.
+# NEVER commit real passwords or keystore files to Git.
+
+storeFile=keystore/fyt_autostart.jks
+storePassword=REPLACE_WITH_ORIGINAL_STORE_PASSWORD
+keyAlias=fyt_autostart
+keyPassword=REPLACE_WITH_ORIGINAL_KEY_PASSWORD

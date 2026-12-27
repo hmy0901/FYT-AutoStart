@@ -1,0 +1,149 @@
+package com.fyt.autostart;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class BackgroundCleanupPolicyTest {
+
+    private static final String OWN_PKG = "com.fyt.autostart";
+    private static final Set<String> HOMES = Collections.singleton("com.syu.launcher");
+    private static final Set<String> IME_A11Y = new HashSet<>(Arrays.asList(
+            "com.google.android.inputmethod.latin",
+            "com.example.custom.a11y"
+    ));
+
+    @Test
+    public void protectsSelfSystemFytCarAndCriticalPackages() {
+        List<String> protectedPackages = Arrays.asList(
+                OWN_PKG,
+                "com.android.systemui",
+                "com.google.android.gms",
+                "com.google.android.gsf",
+                "com.google.android.googlequicksearchbox",
+                "com.syu.ms",
+                "com.syu.canbus",
+                "com.syu.bt",
+                "com.syu.radio",
+                "com.syu.backcar",
+                "com.sprd.engineermode",
+                "com.unisoc.carservice",
+                "com.fyt.car.settings",
+                "com.zjinnova.zlink",
+                "com.vendor.unknown.canbus",
+                "com.vendor.unknown.rearcam",
+                "com.vendor.unknown.steer",
+                "com.vendor.unknown.dsp",
+                "com.syu.launcher",
+                "com.example.custom.a11y"
+        );
+
+        Set<String> allInQueue = new HashSet<>(protectedPackages);
+        for (String pkg : protectedPackages) {
+            BackgroundCleanupPolicy.PackageDescriptor desc =
+                    new BackgroundCleanupPolicy.PackageDescriptor(pkg, false, false, false, true);
+            BackgroundCleanupPolicy.CleanupDecision dAll = BackgroundCleanupPolicy.evaluatePackage(
+                    desc, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG, allInQueue, HOMES, IME_A11Y);
+            BackgroundCleanupPolicy.CleanupDecision dQueue = BackgroundCleanupPolicy.evaluatePackage(
+                    desc, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG, allInQueue, HOMES, IME_A11Y);
+            assertFalse("Expected protected in all_user_apps: " + pkg, dAll.isEligible());
+            assertFalse("Expected protected in queue_only: " + pkg, dQueue.isEligible());
+        }
+    }
+
+    @Test
+    public void protectsPersistentAndUnknownSystemAppsConservatively() {
+        BackgroundCleanupPolicy.PackageDescriptor persistent =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.example.daemon", false, false, true, false);
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_PERSISTENT,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        persistent, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.singleton("com.example.daemon"), HOMES, IME_A11Y).disposition);
+
+        BackgroundCleanupPolicy.PackageDescriptor unknownOemSystem =
+                new BackgroundCleanupPolicy.PackageDescriptor("cn.oem.mysteryservice", true, false, false, false);
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_SYSTEM_CONSERVATIVE,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        unknownOemSystem, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.emptySet(), HOMES, IME_A11Y).disposition);
+    }
+
+    @Test
+    public void allowsNormalUserBackgroundAppsAndQueuedGooglePhotos() {
+        Set<String> queue = new HashSet<>(Arrays.asList(
+                "com.google.android.apps.photos",
+                "com.spotify.music"
+        ));
+
+        BackgroundCleanupPolicy.PackageDescriptor spotify =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.spotify.music", false, false, false, true);
+        BackgroundCleanupPolicy.PackageDescriptor otherUserApp =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.waze", false, false, false, true);
+        // Simulate preinstalled GMS Google Photos (FLAG_SYSTEM without UPDATED_SYSTEM_APP)
+        BackgroundCleanupPolicy.PackageDescriptor preinstalledPhotos =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.google.android.apps.photos", true, false, false, true);
+
+        assertTrue(BackgroundCleanupPolicy.evaluatePackage(
+                spotify, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+        assertTrue(BackgroundCleanupPolicy.evaluatePackage(
+                otherUserApp, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+        assertTrue(BackgroundCleanupPolicy.evaluatePackage(
+                preinstalledPhotos, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+
+        // In queue_only scope, Waze (not in queue) is skipped, while Spotify and queued Photos are eligible
+        assertFalse(BackgroundCleanupPolicy.evaluatePackage(
+                otherUserApp, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+        assertTrue(BackgroundCleanupPolicy.evaluatePackage(
+                spotify, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+        assertTrue(BackgroundCleanupPolicy.evaluatePackage(
+                preinstalledPhotos, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG, queue, HOMES, IME_A11Y).isEligible());
+    }
+
+    @Test
+    public void planCleanupReportsMissingPackageInQueueOnlyScope() {
+        List<BackgroundCleanupPolicy.PackageDescriptor> installed = Collections.singletonList(
+                new BackgroundCleanupPolicy.PackageDescriptor("com.spotify.music", false, false, false, true));
+        Set<String> queue = new HashSet<>(Arrays.asList("com.spotify.music", "com.missing.app"));
+
+        List<BackgroundCleanupPolicy.CleanupDecision> decisions = BackgroundCleanupPolicy.planCleanup(
+                installed, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG, queue, HOMES, IME_A11Y);
+
+        assertEquals(2, decisions.size());
+        boolean sawMissing = false;
+        boolean sawEligible = false;
+        for (BackgroundCleanupPolicy.CleanupDecision d : decisions) {
+            if ("com.missing.app".equals(d.packageName)
+                    && d.disposition == BackgroundCleanupPolicy.Disposition.SKIPPED_NOT_INSTALLED) {
+                sawMissing = true;
+            }
+            if ("com.spotify.music".equals(d.packageName) && d.isEligible()) {
+                sawEligible = true;
+            }
+        }
+        assertTrue(sawMissing);
+        assertTrue(sawEligible);
+    }
+
+    @Test
+    public void waitSecondsAndScopeNormalization() {
+        assertEquals(1, BackgroundCleanupPolicy.normalizeWaitSeconds(1));
+        assertEquals(2, BackgroundCleanupPolicy.normalizeWaitSeconds(2));
+        assertEquals(3, BackgroundCleanupPolicy.normalizeWaitSeconds(3));
+        assertEquals(5, BackgroundCleanupPolicy.normalizeWaitSeconds(5));
+        assertEquals(10, BackgroundCleanupPolicy.normalizeWaitSeconds(10));
+        assertEquals(2, BackgroundCleanupPolicy.normalizeWaitSeconds(0));
+        assertEquals(2, BackgroundCleanupPolicy.normalizeWaitSeconds(7));
+
+        assertEquals(BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, BackgroundCleanupPolicy.normalizeScope(null));
+        assertEquals(BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, BackgroundCleanupPolicy.normalizeScope("unknown"));
+        assertEquals(BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, BackgroundCleanupPolicy.normalizeScope("queue_only"));
+    }
+}

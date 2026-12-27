@@ -19,6 +19,16 @@ public final class PrefsManager {
     private static final String KEY_AUTO_START_ENABLED = "auto_start_enabled";
     private static final String KEY_RETURN_HOME_ENABLED = "return_home_enabled";
 
+    // Pre-launch Background Cleanup (v1.3.0)
+    private static final String KEY_PRE_LAUNCH_CLEANUP_ENABLED = "pre_launch_cleanup_enabled";
+    private static final String KEY_PRE_LAUNCH_CLEANUP_SCOPE = "pre_launch_cleanup_scope";
+    private static final String KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC = "pre_launch_cleanup_wait_sec";
+
+    // Launch Reliability (v1.3.0)
+    private static final String KEY_AUTO_RETRY_FAILED_LAUNCH = "auto_retry_failed_launch";
+    private static final String KEY_DIAGNOSTIC_LOGS = "launch_diagnostic_logs_json";
+    private static final int MAX_DIAGNOSTIC_LOGS = 100;
+
     // Wi-Fi Guard
     private static final String KEY_WIFI_GUARD_ENABLED = "wifi_guard_enabled";
     private static final String KEY_WIFI_BOOT_CONNECT_ENABLED = "wifi_boot_connect_enabled";
@@ -37,6 +47,23 @@ public final class PrefsManager {
     private static final String KEY_AUTO_DOWNLOAD_INSTALL = "ota_auto_download_install";
     private static final String KEY_INCLUDE_BETA_UPDATES = "ota_include_beta";
 
+    public static final int CURRENT_BACKUP_FORMAT_VERSION = 2;
+
+    // Default values exposed as constants for deterministic testing
+    public static final boolean DEFAULT_AUTO_START_ENABLED = true;
+    public static final boolean DEFAULT_RETURN_HOME_ENABLED = true;
+    public static final boolean DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED = false;
+    public static final String DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE = BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS;
+    public static final int DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC = BackgroundCleanupPolicy.DEFAULT_WAIT_SECONDS;
+    public static final boolean DEFAULT_AUTO_RETRY_FAILED_LAUNCH = false;
+    public static final boolean DEFAULT_WIFI_GUARD_ENABLED = false;
+    public static final boolean DEFAULT_WIFI_BOOT_CONNECT_ENABLED = true;
+    public static final boolean DEFAULT_BT_AUTO_RECONNECT = false;
+    public static final boolean DEFAULT_GEMINI_DIRECT_VOICE = true;
+    public static final boolean DEFAULT_AUTO_CHECK_UPDATE = true;
+    public static final boolean DEFAULT_AUTO_DOWNLOAD_INSTALL = false;
+    public static final boolean DEFAULT_INCLUDE_BETA_UPDATES = false;
+
     private PrefsManager() {}
 
     private static SharedPreferences getPrefs(Context context) {
@@ -44,7 +71,7 @@ public final class PrefsManager {
     }
 
     public static boolean isAutoStartEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_AUTO_START_ENABLED, true);
+        return getPrefs(context).getBoolean(KEY_AUTO_START_ENABLED, DEFAULT_AUTO_START_ENABLED);
     }
 
     public static void setAutoStartEnabled(Context context, boolean enabled) {
@@ -52,15 +79,53 @@ public final class PrefsManager {
     }
 
     public static boolean isReturnHomeEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_RETURN_HOME_ENABLED, true);
+        return getPrefs(context).getBoolean(KEY_RETURN_HOME_ENABLED, DEFAULT_RETURN_HOME_ENABLED);
     }
 
     public static void setReturnHomeEnabled(Context context, boolean enabled) {
         getPrefs(context).edit().putBoolean(KEY_RETURN_HOME_ENABLED, enabled).apply();
     }
 
+    public static boolean isPreLaunchCleanupEnabled(Context context) {
+        return getPrefs(context).getBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED);
+    }
+
+    public static void setPreLaunchCleanupEnabled(Context context, boolean enabled) {
+        getPrefs(context).edit().putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, enabled).apply();
+    }
+
+    public static String getPreLaunchCleanupScope(Context context) {
+        String raw = getPrefs(context).getString(KEY_PRE_LAUNCH_CLEANUP_SCOPE, DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE);
+        return BackgroundCleanupPolicy.normalizeScope(raw);
+    }
+
+    public static void setPreLaunchCleanupScope(Context context, String scope) {
+        getPrefs(context).edit()
+                .putString(KEY_PRE_LAUNCH_CLEANUP_SCOPE, BackgroundCleanupPolicy.normalizeScope(scope))
+                .apply();
+    }
+
+    public static int getPreLaunchCleanupWaitSeconds(Context context) {
+        int raw = getPrefs(context).getInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC, DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC);
+        return BackgroundCleanupPolicy.normalizeWaitSeconds(raw);
+    }
+
+    public static void setPreLaunchCleanupWaitSeconds(Context context, int seconds) {
+        getPrefs(context).edit()
+                .putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC, BackgroundCleanupPolicy.normalizeWaitSeconds(seconds))
+                .apply();
+    }
+
+    public static boolean isAutoRetryFailedLaunchEnabled(Context context) {
+        return getPrefs(context).getBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, DEFAULT_AUTO_RETRY_FAILED_LAUNCH);
+    }
+
+    public static void setAutoRetryFailedLaunchEnabled(Context context, boolean enabled) {
+        getPrefs(context).edit().putBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, enabled).apply();
+    }
+
     public static boolean isWifiGuardEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_WIFI_GUARD_ENABLED, false);
+        return getPrefs(context).getBoolean(KEY_WIFI_GUARD_ENABLED, DEFAULT_WIFI_GUARD_ENABLED);
     }
 
     public static void setWifiGuardEnabled(Context context, boolean enabled) {
@@ -68,7 +133,7 @@ public final class PrefsManager {
     }
 
     public static boolean isWifiBootConnectEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, true);
+        return getPrefs(context).getBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, DEFAULT_WIFI_BOOT_CONNECT_ENABLED);
     }
 
     public static void setWifiBootConnectEnabled(Context context, boolean enabled) {
@@ -102,7 +167,7 @@ public final class PrefsManager {
     }
 
     public static boolean isBluetoothAutoReconnectEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_BT_AUTO_RECONNECT, false);
+        return getPrefs(context).getBoolean(KEY_BT_AUTO_RECONNECT, DEFAULT_BT_AUTO_RECONNECT);
     }
 
     public static void setBluetoothAutoReconnectEnabled(Context context, boolean enabled) {
@@ -126,7 +191,7 @@ public final class PrefsManager {
     }
 
     public static boolean isGeminiDirectVoiceMode(Context context) {
-        return getPrefs(context).getBoolean(KEY_GEMINI_DIRECT_VOICE, true);
+        return getPrefs(context).getBoolean(KEY_GEMINI_DIRECT_VOICE, DEFAULT_GEMINI_DIRECT_VOICE);
     }
 
     public static void setGeminiDirectVoiceMode(Context context, boolean direct) {
@@ -134,7 +199,7 @@ public final class PrefsManager {
     }
 
     public static boolean isAutoCheckUpdateEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_AUTO_CHECK_UPDATE, true);
+        return getPrefs(context).getBoolean(KEY_AUTO_CHECK_UPDATE, DEFAULT_AUTO_CHECK_UPDATE);
     }
 
     public static void setAutoCheckUpdateEnabled(Context context, boolean enabled) {
@@ -142,7 +207,7 @@ public final class PrefsManager {
     }
 
     public static boolean isAutoDownloadInstallEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_AUTO_DOWNLOAD_INSTALL, false);
+        return getPrefs(context).getBoolean(KEY_AUTO_DOWNLOAD_INSTALL, DEFAULT_AUTO_DOWNLOAD_INSTALL);
     }
 
     public static void setAutoDownloadInstallEnabled(Context context, boolean enabled) {
@@ -150,7 +215,7 @@ public final class PrefsManager {
     }
 
     public static boolean isIncludeBetaUpdatesEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_INCLUDE_BETA_UPDATES, false);
+        return getPrefs(context).getBoolean(KEY_INCLUDE_BETA_UPDATES, DEFAULT_INCLUDE_BETA_UPDATES);
     }
 
     public static void setIncludeBetaUpdatesEnabled(Context context, boolean enabled) {
@@ -165,7 +230,43 @@ public final class PrefsManager {
         getPrefs(context).edit().putString(KEY_LAUNCH_QUEUE, serializeLaunchQueue(items).toString()).apply();
     }
 
-    private static List<LaunchItem> parseLaunchQueueJson(String json) {
+    public static synchronized void appendDiagnosticLog(Context context, String line) {
+        if (context == null || line == null || line.trim().isEmpty()) return;
+        List<String> logs = getDiagnosticLogs(context);
+        logs.add(line);
+        while (logs.size() > MAX_DIAGNOSTIC_LOGS) {
+            logs.remove(0);
+        }
+        JSONArray arr = new JSONArray();
+        for (String entry : logs) {
+            arr.put(entry);
+        }
+        getPrefs(context).edit().putString(KEY_DIAGNOSTIC_LOGS, arr.toString()).apply();
+    }
+
+    public static synchronized List<String> getDiagnosticLogs(Context context) {
+        List<String> logs = new ArrayList<>();
+        if (context == null) return logs;
+        String json = getPrefs(context).getString(KEY_DIAGNOSTIC_LOGS, "[]");
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                String entry = arr.optString(i, "");
+                if (!entry.isEmpty()) {
+                    logs.add(entry);
+                }
+            }
+        } catch (JSONException ignored) {
+        }
+        return logs;
+    }
+
+    public static synchronized void clearDiagnosticLogs(Context context) {
+        if (context == null) return;
+        getPrefs(context).edit().putString(KEY_DIAGNOSTIC_LOGS, "[]").apply();
+    }
+
+    public static List<LaunchItem> parseLaunchQueueJson(String json) {
         List<LaunchItem> items = new ArrayList<>();
         try {
             JSONArray array = new JSONArray(json);
@@ -181,7 +282,7 @@ public final class PrefsManager {
         return items;
     }
 
-    private static LaunchItem parseLaunchItem(JSONObject obj) {
+    public static LaunchItem parseLaunchItem(JSONObject obj) {
         String type = obj.optString("type", LaunchItem.TYPE_APP);
         int delay = obj.optInt("delaySeconds", 5);
         switch (type) {
@@ -207,15 +308,17 @@ public final class PrefsManager {
             default:
                 String pkg = obj.optString("packageName", "");
                 String name = obj.optString("appName", pkg);
+                boolean recreateTask = obj.optBoolean("recreateTask", false);
                 if (!pkg.isEmpty()) {
-                    return LaunchItem.createApp(pkg, name, delay);
+                    return LaunchItem.createApp(pkg, name, delay, recreateTask);
                 }
                 return null;
         }
     }
 
-    private static JSONArray serializeLaunchQueue(List<LaunchItem> items) {
+    public static JSONArray serializeLaunchQueue(List<LaunchItem> items) {
         JSONArray array = new JSONArray();
+        if (items == null) return array;
         for (LaunchItem item : items) {
             try {
                 JSONObject obj = new JSONObject();
@@ -228,6 +331,7 @@ public final class PrefsManager {
                 obj.put("searchQuery", item.getSearchQuery());
                 obj.put("targetPackage", item.getTargetPackage());
                 obj.put("targetAppName", item.getTargetAppName());
+                obj.put("recreateTask", item.isRecreateTask());
                 array.put(obj);
             } catch (JSONException ignored) {
             }
@@ -235,35 +339,231 @@ public final class PrefsManager {
         return array;
     }
 
-    public static String exportBackupJson(Context context) throws JSONException {
+    /**
+     * Pure-Java representation of all backed-up preferences for deterministic serialization,
+     * migration from legacy v1 backups, and unit testing without Android Context.
+     */
+    public static final class BackupSnapshot {
+        public boolean autoStartEnabled = DEFAULT_AUTO_START_ENABLED;
+        public boolean returnHomeEnabled = DEFAULT_RETURN_HOME_ENABLED;
+        public boolean preLaunchCleanupEnabled = DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED;
+        public String preLaunchCleanupScope = DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE;
+        public int preLaunchCleanupWaitSeconds = DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC;
+        public boolean autoRetryFailedLaunch = DEFAULT_AUTO_RETRY_FAILED_LAUNCH;
+        public List<LaunchItem> launchQueue = new ArrayList<>();
+
+        public boolean wifiGuardEnabled = DEFAULT_WIFI_GUARD_ENABLED;
+        public boolean wifiBootConnectEnabled = DEFAULT_WIFI_BOOT_CONNECT_ENABLED;
+        public List<String> wifiSsidList = new ArrayList<>();
+
+        public boolean btAutoReconnectEnabled = DEFAULT_BT_AUTO_RECONNECT;
+        public String btTargetAddress = "";
+        public String btTargetName = "";
+
+        public boolean geminiDirectVoiceMode = DEFAULT_GEMINI_DIRECT_VOICE;
+
+        public boolean autoCheckUpdateEnabled = DEFAULT_AUTO_CHECK_UPDATE;
+        public boolean autoDownloadInstallEnabled = DEFAULT_AUTO_DOWNLOAD_INSTALL;
+        public boolean includeBetaUpdatesEnabled = DEFAULT_INCLUDE_BETA_UPDATES;
+
+        public boolean hasLaunchQueue = false;
+        public boolean hasWifiSsidList = false;
+    }
+
+    public static final class BackupParseResult {
+        public final boolean success;
+        public final BackupSnapshot snapshot;
+        public final String errorMessage;
+
+        public BackupParseResult(boolean success, BackupSnapshot snapshot, String errorMessage) {
+            this.success = success;
+            this.snapshot = snapshot;
+            this.errorMessage = errorMessage;
+        }
+    }
+
+    public static String serializeBackupSnapshot(BackupSnapshot snapshot, String appVersion) throws JSONException {
         JSONObject root = new JSONObject();
-        root.put("backupFormatVersion", 1);
-        root.put("appVersion", BuildConfig.VERSION_NAME);
+        root.put("backupFormatVersion", CURRENT_BACKUP_FORMAT_VERSION);
+        root.put("appVersion", appVersion == null ? "" : appVersion);
         root.put("exportedAt", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
 
-        root.put("autoStartEnabled", isAutoStartEnabled(context));
-        root.put("returnHomeEnabled", isReturnHomeEnabled(context));
-        root.put("launchQueue", serializeLaunchQueue(getLaunchQueue(context)));
+        root.put("autoStartEnabled", snapshot.autoStartEnabled);
+        root.put("returnHomeEnabled", snapshot.returnHomeEnabled);
+        root.put("preLaunchCleanupEnabled", snapshot.preLaunchCleanupEnabled);
+        root.put("preLaunchCleanupScope", BackgroundCleanupPolicy.normalizeScope(snapshot.preLaunchCleanupScope));
+        root.put("preLaunchCleanupWaitSeconds",
+                BackgroundCleanupPolicy.normalizeWaitSeconds(snapshot.preLaunchCleanupWaitSeconds));
+        root.put("autoRetryFailedLaunch", snapshot.autoRetryFailedLaunch);
+        root.put("launchQueue", serializeLaunchQueue(snapshot.launchQueue));
 
-        root.put("wifiGuardEnabled", isWifiGuardEnabled(context));
-        root.put("wifiBootConnectEnabled", isWifiBootConnectEnabled(context));
+        root.put("wifiGuardEnabled", snapshot.wifiGuardEnabled);
+        root.put("wifiBootConnectEnabled", snapshot.wifiBootConnectEnabled);
         JSONArray wifiArr = new JSONArray();
-        for (String ssid : getWifiSsidList(context)) {
-            wifiArr.put(ssid);
+        if (snapshot.wifiSsidList != null) {
+            for (String ssid : snapshot.wifiSsidList) {
+                if (ssid != null && !ssid.trim().isEmpty()) {
+                    wifiArr.put(ssid.trim());
+                }
+            }
         }
         root.put("wifiSsidList", wifiArr);
 
-        root.put("btAutoReconnectEnabled", isBluetoothAutoReconnectEnabled(context));
-        root.put("btTargetAddress", getBluetoothTargetAddress(context));
-        root.put("btTargetName", getBluetoothTargetName(context));
+        root.put("btAutoReconnectEnabled", snapshot.btAutoReconnectEnabled);
+        root.put("btTargetAddress", snapshot.btTargetAddress == null ? "" : snapshot.btTargetAddress);
+        root.put("btTargetName", snapshot.btTargetName == null ? "" : snapshot.btTargetName);
 
-        root.put("geminiDirectVoiceMode", isGeminiDirectVoiceMode(context));
+        root.put("geminiDirectVoiceMode", snapshot.geminiDirectVoiceMode);
 
-        root.put("autoCheckUpdateEnabled", isAutoCheckUpdateEnabled(context));
-        root.put("autoDownloadInstallEnabled", isAutoDownloadInstallEnabled(context));
-        root.put("includeBetaUpdatesEnabled", isIncludeBetaUpdatesEnabled(context));
+        root.put("autoCheckUpdateEnabled", snapshot.autoCheckUpdateEnabled);
+        root.put("autoDownloadInstallEnabled", snapshot.autoDownloadInstallEnabled);
+        root.put("includeBetaUpdatesEnabled", snapshot.includeBetaUpdatesEnabled);
 
         return root.toString(2);
+    }
+
+    /**
+     * Parses and validates a backup JSON string without mutating any persisted state.
+     * Supports v1 (v1.2.x) and v2 (v1.3.x) backups; missing fields adopt safe defaults.
+     */
+    public static BackupParseResult parseAndValidateBackupJson(String jsonStr) {
+        if (jsonStr == null || jsonStr.trim().isEmpty()) {
+            return new BackupParseResult(false, null, "檔案內容為空");
+        }
+        try {
+            JSONObject root = new JSONObject(jsonStr);
+            if (!root.has("launchQueue") && !root.has("wifiSsidList") && !root.has("backupFormatVersion")) {
+                return new BackupParseResult(false, null, "非有效的 FYT-AutoStart 設定備份檔");
+            }
+
+            BackupSnapshot snapshot = new BackupSnapshot();
+
+            if (root.has("autoStartEnabled")) {
+                snapshot.autoStartEnabled = requireBoolean(root, "autoStartEnabled");
+            }
+            if (root.has("returnHomeEnabled")) {
+                snapshot.returnHomeEnabled = requireBoolean(root, "returnHomeEnabled");
+            }
+            if (root.has("preLaunchCleanupEnabled")) {
+                snapshot.preLaunchCleanupEnabled = requireBoolean(root, "preLaunchCleanupEnabled");
+            }
+            if (root.has("preLaunchCleanupScope")) {
+                Object rawScope = root.get("preLaunchCleanupScope");
+                if (!(rawScope instanceof String)) {
+                    return new BackupParseResult(false, null, "欄位 preLaunchCleanupScope 型別錯誤");
+                }
+                snapshot.preLaunchCleanupScope = BackgroundCleanupPolicy.normalizeScope((String) rawScope);
+            }
+            if (root.has("preLaunchCleanupWaitSeconds")) {
+                snapshot.preLaunchCleanupWaitSeconds = BackgroundCleanupPolicy.normalizeWaitSeconds(
+                        requireInt(root, "preLaunchCleanupWaitSeconds"));
+            }
+            if (root.has("autoRetryFailedLaunch")) {
+                snapshot.autoRetryFailedLaunch = requireBoolean(root, "autoRetryFailedLaunch");
+            }
+
+            if (root.has("launchQueue")) {
+                JSONArray queueArr = root.getJSONArray("launchQueue");
+                snapshot.hasLaunchQueue = true;
+                for (int i = 0; i < queueArr.length(); i++) {
+                    JSONObject itemObj = queueArr.getJSONObject(i);
+                    LaunchItem item = parseLaunchItem(itemObj);
+                    if (item != null) {
+                        snapshot.launchQueue.add(item);
+                    }
+                }
+            }
+
+            if (root.has("wifiGuardEnabled")) {
+                snapshot.wifiGuardEnabled = requireBoolean(root, "wifiGuardEnabled");
+            }
+            if (root.has("wifiBootConnectEnabled")) {
+                snapshot.wifiBootConnectEnabled = requireBoolean(root, "wifiBootConnectEnabled");
+            }
+            if (root.has("wifiSsidList")) {
+                JSONArray wifiArr = root.getJSONArray("wifiSsidList");
+                snapshot.hasWifiSsidList = true;
+                for (int i = 0; i < wifiArr.length(); i++) {
+                    Object entry = wifiArr.get(i);
+                    if (!(entry instanceof String)) {
+                        return new BackupParseResult(false, null, "欄位 wifiSsidList 包含非字串項目");
+                    }
+                    String s = ((String) entry).trim();
+                    if (!s.isEmpty()) {
+                        snapshot.wifiSsidList.add(s);
+                    }
+                }
+            }
+
+            if (root.has("btAutoReconnectEnabled")) {
+                snapshot.btAutoReconnectEnabled = requireBoolean(root, "btAutoReconnectEnabled");
+            }
+            if (root.has("btTargetAddress")) {
+                snapshot.btTargetAddress = root.optString("btTargetAddress", "");
+            }
+            if (root.has("btTargetName")) {
+                snapshot.btTargetName = root.optString("btTargetName", "");
+            }
+            if (root.has("geminiDirectVoiceMode")) {
+                snapshot.geminiDirectVoiceMode = requireBoolean(root, "geminiDirectVoiceMode");
+            }
+            if (root.has("autoCheckUpdateEnabled")) {
+                snapshot.autoCheckUpdateEnabled = requireBoolean(root, "autoCheckUpdateEnabled");
+            }
+            if (root.has("autoDownloadInstallEnabled")) {
+                snapshot.autoDownloadInstallEnabled = requireBoolean(root, "autoDownloadInstallEnabled");
+            }
+            if (root.has("includeBetaUpdatesEnabled")) {
+                snapshot.includeBetaUpdatesEnabled = requireBoolean(root, "includeBetaUpdatesEnabled");
+            }
+
+            return new BackupParseResult(true, snapshot, null);
+        } catch (JSONException e) {
+            return new BackupParseResult(false, null, "JSON 格式解析失敗：" + e.getMessage());
+        }
+    }
+
+    private static boolean requireBoolean(JSONObject obj, String key) throws JSONException {
+        Object val = obj.get(key);
+        if (val instanceof Boolean) {
+            return (Boolean) val;
+        }
+        throw new JSONException("欄位 " + key + " 必須為布林值");
+    }
+
+    private static int requireInt(JSONObject obj, String key) throws JSONException {
+        Object val = obj.get(key);
+        if (val instanceof Number) {
+            return ((Number) val).intValue();
+        }
+        throw new JSONException("欄位 " + key + " 必須為整數");
+    }
+
+    public static String exportBackupJson(Context context) throws JSONException {
+        BackupSnapshot snapshot = new BackupSnapshot();
+        snapshot.autoStartEnabled = isAutoStartEnabled(context);
+        snapshot.returnHomeEnabled = isReturnHomeEnabled(context);
+        snapshot.preLaunchCleanupEnabled = isPreLaunchCleanupEnabled(context);
+        snapshot.preLaunchCleanupScope = getPreLaunchCleanupScope(context);
+        snapshot.preLaunchCleanupWaitSeconds = getPreLaunchCleanupWaitSeconds(context);
+        snapshot.autoRetryFailedLaunch = isAutoRetryFailedLaunchEnabled(context);
+        snapshot.launchQueue = getLaunchQueue(context);
+
+        snapshot.wifiGuardEnabled = isWifiGuardEnabled(context);
+        snapshot.wifiBootConnectEnabled = isWifiBootConnectEnabled(context);
+        snapshot.wifiSsidList = getWifiSsidList(context);
+
+        snapshot.btAutoReconnectEnabled = isBluetoothAutoReconnectEnabled(context);
+        snapshot.btTargetAddress = getBluetoothTargetAddress(context);
+        snapshot.btTargetName = getBluetoothTargetName(context);
+
+        snapshot.geminiDirectVoiceMode = isGeminiDirectVoiceMode(context);
+
+        snapshot.autoCheckUpdateEnabled = isAutoCheckUpdateEnabled(context);
+        snapshot.autoDownloadInstallEnabled = isAutoDownloadInstallEnabled(context);
+        snapshot.includeBetaUpdatesEnabled = isIncludeBetaUpdatesEnabled(context);
+
+        return serializeBackupSnapshot(snapshot, BuildConfig.VERSION_NAME);
     }
 
     public static class BackupImportResult {
@@ -281,85 +581,42 @@ public final class PrefsManager {
     }
 
     public static BackupImportResult importBackupJson(Context context, String jsonStr) {
-        if (jsonStr == null || jsonStr.trim().isEmpty()) {
-            return new BackupImportResult(false, 0, 0, "檔案內容為空");
+        BackupParseResult parsed = parseAndValidateBackupJson(jsonStr);
+        if (!parsed.success || parsed.snapshot == null) {
+            return new BackupImportResult(false, 0, 0, parsed.errorMessage);
         }
-        try {
-            JSONObject root = new JSONObject(jsonStr);
-            if (!root.has("launchQueue") && !root.has("wifiSsidList") && !root.has("backupFormatVersion")) {
-                return new BackupImportResult(false, 0, 0, "非有效的 FYT-AutoStart 設定備份檔");
-            }
 
-            List<LaunchItem> importedQueue = new ArrayList<>();
-            if (root.has("launchQueue")) {
-                JSONArray queueArr = root.getJSONArray("launchQueue");
-                for (int i = 0; i < queueArr.length(); i++) {
-                    LaunchItem item = parseLaunchItem(queueArr.getJSONObject(i));
-                    if (item != null) {
-                        importedQueue.add(item);
-                    }
-                }
-            }
+        BackupSnapshot s = parsed.snapshot;
+        // Validation passed completely; apply all settings atomically
+        SharedPreferences.Editor editor = getPrefs(context).edit();
+        editor.putBoolean(KEY_AUTO_START_ENABLED, s.autoStartEnabled);
+        editor.putBoolean(KEY_RETURN_HOME_ENABLED, s.returnHomeEnabled);
+        editor.putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, s.preLaunchCleanupEnabled);
+        editor.putString(KEY_PRE_LAUNCH_CLEANUP_SCOPE,
+                BackgroundCleanupPolicy.normalizeScope(s.preLaunchCleanupScope));
+        editor.putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC,
+                BackgroundCleanupPolicy.normalizeWaitSeconds(s.preLaunchCleanupWaitSeconds));
+        editor.putBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, s.autoRetryFailedLaunch);
 
-            List<String> importedWifi = new ArrayList<>();
-            if (root.has("wifiSsidList")) {
-                JSONArray wifiArr = root.getJSONArray("wifiSsidList");
-                for (int i = 0; i < wifiArr.length(); i++) {
-                    String s = wifiArr.optString(i, "").trim();
-                    if (!s.isEmpty()) {
-                        importedWifi.add(s);
-                    }
-                }
-            }
-
-            // Validation passed; apply all settings atomically
-            SharedPreferences.Editor editor = getPrefs(context).edit();
-            if (root.has("autoStartEnabled")) {
-                editor.putBoolean(KEY_AUTO_START_ENABLED, root.getBoolean("autoStartEnabled"));
-            }
-            if (root.has("returnHomeEnabled")) {
-                editor.putBoolean(KEY_RETURN_HOME_ENABLED, root.getBoolean("returnHomeEnabled"));
-            }
-            if (root.has("launchQueue")) {
-                editor.putString(KEY_LAUNCH_QUEUE, serializeLaunchQueue(importedQueue).toString());
-            }
-            if (root.has("wifiGuardEnabled")) {
-                editor.putBoolean(KEY_WIFI_GUARD_ENABLED, root.getBoolean("wifiGuardEnabled"));
-            }
-            if (root.has("wifiBootConnectEnabled")) {
-                editor.putBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, root.getBoolean("wifiBootConnectEnabled"));
-            }
-            if (root.has("wifiSsidList")) {
-                JSONArray arr = new JSONArray();
-                for (String s : importedWifi) arr.put(s);
-                editor.putString(KEY_WIFI_SSID_LIST, arr.toString());
-            }
-            if (root.has("btAutoReconnectEnabled")) {
-                editor.putBoolean(KEY_BT_AUTO_RECONNECT, root.getBoolean("btAutoReconnectEnabled"));
-            }
-            if (root.has("btTargetAddress")) {
-                editor.putString(KEY_BT_TARGET_ADDRESS, root.optString("btTargetAddress", ""));
-            }
-            if (root.has("btTargetName")) {
-                editor.putString(KEY_BT_TARGET_NAME, root.optString("btTargetName", ""));
-            }
-            if (root.has("geminiDirectVoiceMode")) {
-                editor.putBoolean(KEY_GEMINI_DIRECT_VOICE, root.getBoolean("geminiDirectVoiceMode"));
-            }
-            if (root.has("autoCheckUpdateEnabled")) {
-                editor.putBoolean(KEY_AUTO_CHECK_UPDATE, root.getBoolean("autoCheckUpdateEnabled"));
-            }
-            if (root.has("autoDownloadInstallEnabled")) {
-                editor.putBoolean(KEY_AUTO_DOWNLOAD_INSTALL, root.getBoolean("autoDownloadInstallEnabled"));
-            }
-            if (root.has("includeBetaUpdatesEnabled")) {
-                editor.putBoolean(KEY_INCLUDE_BETA_UPDATES, root.getBoolean("includeBetaUpdatesEnabled"));
-            }
-            editor.apply();
-
-            return new BackupImportResult(true, importedQueue.size(), importedWifi.size(), null);
-        } catch (JSONException e) {
-            return new BackupImportResult(false, 0, 0, "JSON 格式解析失敗：" + e.getMessage());
+        if (s.hasLaunchQueue) {
+            editor.putString(KEY_LAUNCH_QUEUE, serializeLaunchQueue(s.launchQueue).toString());
         }
+        editor.putBoolean(KEY_WIFI_GUARD_ENABLED, s.wifiGuardEnabled);
+        editor.putBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, s.wifiBootConnectEnabled);
+        if (s.hasWifiSsidList) {
+            JSONArray arr = new JSONArray();
+            for (String ssid : s.wifiSsidList) arr.put(ssid);
+            editor.putString(KEY_WIFI_SSID_LIST, arr.toString());
+        }
+        editor.putBoolean(KEY_BT_AUTO_RECONNECT, s.btAutoReconnectEnabled);
+        editor.putString(KEY_BT_TARGET_ADDRESS, s.btTargetAddress);
+        editor.putString(KEY_BT_TARGET_NAME, s.btTargetName);
+        editor.putBoolean(KEY_GEMINI_DIRECT_VOICE, s.geminiDirectVoiceMode);
+        editor.putBoolean(KEY_AUTO_CHECK_UPDATE, s.autoCheckUpdateEnabled);
+        editor.putBoolean(KEY_AUTO_DOWNLOAD_INSTALL, s.autoDownloadInstallEnabled);
+        editor.putBoolean(KEY_INCLUDE_BETA_UPDATES, s.includeBetaUpdatesEnabled);
+        editor.apply();
+
+        return new BackupImportResult(true, s.launchQueue.size(), s.wifiSsidList.size(), null);
     }
 }

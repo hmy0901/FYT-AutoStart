@@ -18,10 +18,13 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Signing keys
+# Signing keys & local secrets
 *.keystore
 *.jks
 keystore/
+signing.properties
+*.signing.properties
+!signing.properties.example
 
 # Local release archive (uploaded to GitHub Releases)
 releases/

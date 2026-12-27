@@ -18,12 +18,13 @@ public class LaunchItem {
     private String appName;
     private int delaySeconds;
 
-    // Control action parameters
+    // Control action & launch strategy parameters
     private int volumePercent = 50;
     private String mediaAction = MEDIA_PLAY;
     private String searchQuery = "";
     private String targetPackage = "";
     private String targetAppName = "";
+    private boolean recreateTask = false;
 
     public LaunchItem(String packageName, String appName, int delaySeconds) {
         this.type = TYPE_APP;
@@ -40,7 +41,14 @@ public class LaunchItem {
     }
 
     public static LaunchItem createApp(String packageName, String appName, int delaySeconds) {
-        return new LaunchItem(packageName, appName, delaySeconds);
+        return createApp(packageName, appName, delaySeconds, false);
+    }
+
+    public static LaunchItem createApp(String packageName, String appName, int delaySeconds,
+                                       boolean recreateTask) {
+        LaunchItem item = new LaunchItem(packageName, appName, delaySeconds);
+        item.setRecreateTask(recreateTask);
+        return item;
     }
 
     public static LaunchItem createVolume(int volumePercent, int delaySeconds) {
@@ -147,6 +155,14 @@ public class LaunchItem {
         this.targetAppName = targetAppName == null ? "" : targetAppName;
     }
 
+    public boolean isRecreateTask() {
+        return recreateTask;
+    }
+
+    public void setRecreateTask(boolean recreateTask) {
+        this.recreateTask = recreateTask;
+    }
+
     public String getDisplayTitle() {
         switch (getType()) {
             case TYPE_VOLUME:
@@ -182,6 +198,9 @@ public class LaunchItem {
                 return "指定播放器：" + label + " (" + getTargetPackage() + ")";
             case TYPE_APP:
             default:
+                if (recreateTask) {
+                    return getPackageName() + " • 重建任務模式";
+                }
                 return getPackageName();
         }
     }

@@ -103,7 +103,7 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "請先加入至少一個項目", Toast.LENGTH_SHORT).show();
                 return;
             }
-            triggerSequentialService("manual_test");
+            triggerSequentialService(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
             Toast.makeText(this, "已開始執行序列啟動測試", Toast.LENGTH_SHORT).show();
         });
 
@@ -119,7 +119,9 @@ public class MainActivity extends AppCompatActivity {
         if (!PrefsManager.isAutoStartEnabled(this) || queue.isEmpty()) {
             return;
         }
-        if (SequentialLaunchService.isSequenceRunning()) {
+        if (SequentialLaunchService.isSequenceRunning()
+                || SequentialLaunchService.shouldSuppressActivityAutoCountdown()) {
+            hasAutoTriggeredThisSession = true;
             return;
         }
 
@@ -135,7 +137,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onFinish() {
                 layoutCountdownBanner.setVisibility(View.GONE);
-                triggerSequentialService("activity_auto");
+                triggerSequentialService(LaunchSequenceCoordinator.SOURCE_ACTIVITY_AUTO);
             }
         }.start();
     }

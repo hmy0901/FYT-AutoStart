@@ -391,7 +391,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="包含啟動序列、控制動作、Wi-Fi SSID、藍牙目標與更新設定"
+                android:text="包含啟動序列、清理與重試設定、控制動作、Wi-Fi SSID、藍牙目標與更新頻道"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
@@ -509,13 +509,28 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="包含 Beta 測試版更新 (Prerelease)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ota_beta_switch_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvUpdateChannelStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="目前頻道：僅正式版（關閉 Beta 不會強制降級）"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchIncludeBeta"

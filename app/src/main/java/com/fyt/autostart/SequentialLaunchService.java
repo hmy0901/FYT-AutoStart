@@ -40,6 +40,8 @@ import androidx.core.app.NotificationCompat;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SequentialLaunchService extends Service {
@@ -55,9 +57,15 @@ public class SequentialLaunchService extends Service {
     public static final String ACTION_TEST_BT = "com.fyt.autostart.ACTION_TEST_BT";
     public static final String EXTRA_TRIGGER_SOURCE = "trigger_source";
 
-    private static final AtomicBoolean isSequenceRunning = new AtomicBoolean(false);
+    private static final LaunchSequenceCoordinator sequenceCoordinator = new LaunchSequenceCoordinator();
 
-    private Handler mainHandler;
+    // Isolated handlers: sequenceHandler ONLY handles launch sequence / cleanup / retry callbacks,
+    // while guardHandler handles Wi-Fi / Bluetooth / OTA callbacks so cancelling a sequence never
+    // accidentally cancels network/Bluetooth/OTA work.
+    private Handler sequenceHandler;
+    private Handler guardHandler;
+    private ExecutorService workerExecutor;
+
     private PowerManager.WakeLock wakeLock;
     private NotificationManager notificationManager;
 
@@ -69,15 +77,22 @@ public class SequentialLaunchService extends Service {
     private int wifiFailoverOffset = 0;
     private boolean hasCheckedOtaThisSession = false;
     private String lastLaunchedPackage = "";
+    private volatile AtomicBoolean activeCleanupCancelFlag;
 
     public static boolean isSequenceRunning() {
-        return isSequenceRunning.get();
+        return sequenceCoordinator.isRunning();
+    }
+
+    public static boolean shouldSuppressActivityAutoCountdown() {
+        return sequenceCoordinator.shouldSuppressActivityAutoCountdown(SystemClock.elapsedRealtime());
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        mainHandler = new Handler(Looper.getMainLooper());
+        sequenceHandler = new Handler(Looper.getMainLooper());
+        guardHandler = new Handler(Looper.getMainLooper());
+        workerExecutor = Executors.newSingleThreadExecutor();
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification("FYT 開機保活服務運行中"));
@@ -89,7 +104,7 @@ public class SequentialLaunchService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification("FYT 開機保活服務待命中"));
 
         if (intent != null && ACTION_STOP_SERVICE.equals(intent.getAction())) {
-            cancelPendingSequence();
+            cancelPendingSequence("user_stop_service");
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -107,19 +122,23 @@ public class SequentialLaunchService extends Service {
         }
 
         if (intent != null && ACTION_START_SEQUENCE.equals(intent.getAction())) {
-            String source = intent.getStringExtra(EXTRA_TRIGGER_SOURCE);
-            Log.i(TAG, "Starting sequential launch from source: " + source);
-            startLaunchSequence();
+            String source = LaunchSequenceCoordinator.normalizeSource(
+                    intent.getStringExtra(EXTRA_TRIGGER_SOURCE));
+            Log.i(TAG, "Received start sequence request from source: " + source);
+            handleSequenceStartRequest(source);
 
-            if ("boot".equals(source)) {
+            if (LaunchSequenceCoordinator.isBootLikeSource(source)) {
                 if (PrefsManager.isWifiGuardEnabled(this) && PrefsManager.isWifiBootConnectEnabled(this)) {
                     scheduleWifiReconnectDebounced();
                 }
                 if (PrefsManager.isBluetoothAutoReconnectEnabled(this)) {
-                    mainHandler.postDelayed(this::attemptBluetoothReconnect, 3000L);
+                    guardHandler.postDelayed(this::attemptBluetoothReconnect, 3000L);
                 }
             }
         } else {
+            // START_STICKY recreation (intent == null): NEVER clean or re-run launch sequence
+            recordDiagnostic(LaunchSequenceCoordinator.SOURCE_SERVICE_RESTART,
+                    "SERVICE_RESTART", "", 0, "IGNORED_NO_CLEANUP", "start_sticky_recreated");
             updateNotification("FYT 開機保活服務已自動重建並維持運行");
         }
 
@@ -128,36 +147,160 @@ public class SequentialLaunchService extends Service {
 
     // region Sequential Launcher
 
-    private void startLaunchSequence() {
-        cancelPendingSequence();
-        lastLaunchedPackage = "";
-
+    private void handleSequenceStartRequest(String source) {
         List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
         if (queue.isEmpty()) {
+            recordDiagnostic(source, "SEQUENCE_SKIP", "", 0, "EMPTY_QUEUE", "no_items");
             updateNotification("啟動清單為空，保活服務待命中");
             return;
         }
 
-        isSequenceRunning.set(true);
-        long totalDelaySeconds = 0;
-        for (LaunchItem item : queue) {
-            totalDelaySeconds += Math.max(0, item.getDelaySeconds());
-        }
-        acquireWakeLock((totalDelaySeconds + 30L) * 1000L);
+        LaunchSequenceCoordinator.TriggerDecision decision =
+                sequenceCoordinator.requestStart(source, SystemClock.elapsedRealtime());
 
-        scheduleNext(queue, 0);
+        if (!decision.shouldStart) {
+            Log.i(TAG, "Sequence trigger deduplicated/ignored: src=" + source + ", reason=" + decision.reason);
+            recordDiagnostic(source, "SEQUENCE_DEDUPED", "", 0, "SKIPPED", decision.reason);
+            return;
+        }
+
+        final long gen = decision.generation;
+        clearSequenceCallbacksOnly();
+        lastLaunchedPackage = "";
+
+        final boolean cleanupEnabled = PrefsManager.isPreLaunchCleanupEnabled(this);
+        final String cleanupScope = PrefsManager.getPreLaunchCleanupScope(this);
+        final int cleanupWaitSec = PrefsManager.getPreLaunchCleanupWaitSeconds(this);
+        final boolean autoRetryEnabled = PrefsManager.isAutoRetryFailedLaunchEnabled(this);
+        final boolean returnHomeEnabled = PrefsManager.isReturnHomeEnabled(this);
+
+        long wakeLockMs = LaunchSequenceCoordinator.computeWakeLockTimeoutMs(
+                queue, cleanupEnabled, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+        acquireWakeLock(wakeLockMs);
+
+        recordDiagnostic(source, "SEQUENCE_START", "", 0, "ACCEPTED",
+                "gen=" + gen + ",items=" + queue.size()
+                        + ",cleanup=" + cleanupEnabled
+                        + ",retry=" + autoRetryEnabled
+                        + ",wakelockMs=" + wakeLockMs);
+
+        if (cleanupEnabled) {
+            runPreLaunchCleanupThenStart(gen, source, queue, cleanupScope, cleanupWaitSec,
+                    autoRetryEnabled, returnHomeEnabled);
+        } else {
+            scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);
+        }
     }
 
-    private void scheduleNext(final List<LaunchItem> queue, final int index) {
+    private void runPreLaunchCleanupThenStart(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final String cleanupScope,
+            final int cleanupWaitSec,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
+        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+            return;
+        }
+
+        updateNotification("啟動前清除後台執行中...");
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        activeCleanupCancelFlag = cancelFlag;
+        final AtomicBoolean handedOff = new AtomicBoolean(false);
+
+        final Runnable timeoutRunnable = () -> {
+            if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                return;
+            }
+            if (handedOff.compareAndSet(false, true)) {
+                cancelFlag.set(true);
+                Log.w(TAG, "Pre-launch cleanup timed out; continuing launch sequence.");
+                recordDiagnostic(source, "CLEANUP_RESULT", "", 0, "TIMED_OUT",
+                        "hard_timeout_" + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS + "ms");
+                schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+            }
+        };
+        sequenceHandler.postDelayed(timeoutRunnable, LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS);
+
+        try {
+            workerExecutor.execute(() -> {
+                BackgroundCleanupPolicy.CleanupReport report =
+                        BackgroundCleanupPolicy.executeCleanup(getApplicationContext(), cleanupScope, queue, cancelFlag);
+
+                sequenceHandler.post(() -> {
+                    sequenceHandler.removeCallbacks(timeoutRunnable);
+                    if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                        return;
+                    }
+                    if (handedOff.compareAndSet(false, true)) {
+                        String outcome = report.cancelled ? "CANCELLED"
+                                : (report.failedCount > 0 && report.attemptedCount == 0
+                                ? "FAILED" : "REQUESTED_UNVERIFIABLE");
+                        recordDiagnostic(source, "CLEANUP_RESULT", "", 0, outcome, report.toSummaryString());
+                        schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+                    }
+                });
+            });
+        } catch (Exception e) {
+            sequenceHandler.removeCallbacks(timeoutRunnable);
+            Log.e(TAG, "Failed to submit pre-launch cleanup task", e);
+            recordDiagnostic(source, "CLEANUP_RESULT", "", 0, "FAILED", e.getClass().getSimpleName());
+            if (handedOff.compareAndSet(false, true) && sequenceCoordinator.isActiveGeneration(gen)) {
+                schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+            }
+        }
+    }
+
+    private void schedulePostCleanupWait(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final int cleanupWaitSec,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
+        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+            return;
+        }
+        int safeWaitSec = BackgroundCleanupPolicy.normalizeWaitSeconds(cleanupWaitSec);
+        updateNotification("已送出後台清理請求，等待 " + safeWaitSec + " 秒後啟動序列...");
+        sequenceHandler.postDelayed(() -> {
+            if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                return;
+            }
+            scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);
+        }, safeWaitSec * 1000L);
+    }
+
+    private void scheduleNext(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final int index,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
+        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+            return;
+        }
+
         if (index >= queue.size()) {
-            if (PrefsManager.isReturnHomeEnabled(this)) {
+            if (returnHomeEnabled) {
                 updateNotification("序列啟動完畢，即將返回車機桌面...");
-                mainHandler.postDelayed(() -> {
-                    returnToHome();
-                    finishSequence();
-                }, 1500L);
+                sequenceHandler.postDelayed(() -> {
+                    if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                        return;
+                    }
+                    try {
+                        returnToHome();
+                    } finally {
+                        finishSequence(gen, source);
+                    }
+                }, LaunchSequenceCoordinator.RETURN_HOME_DELAY_MS);
             } else {
-                finishSequence();
+                finishSequence(gen, source);
             }
             return;
         }
@@ -168,18 +311,36 @@ public class SequentialLaunchService extends Service {
                 item.getDelaySeconds(), item.getDisplayTitle(), index + 1, queue.size());
         updateNotification(waitMsg);
 
-        mainHandler.postDelayed(() -> {
-            updateNotification(String.format("正在執行：%s (%d/%d)",
-                    item.getDisplayTitle(), index + 1, queue.size()));
-            executeItem(item);
-            scheduleNext(queue, index + 1);
+        sequenceHandler.postDelayed(() -> {
+            if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                return;
+            }
+            try {
+                updateNotification(String.format("正在執行：%s (%d/%d)",
+                        item.getDisplayTitle(), index + 1, queue.size()));
+                executeItemAndAdvance(gen, source, queue, index, item, autoRetryEnabled, returnHomeEnabled);
+            } catch (Exception e) {
+                Log.e(TAG, "Unexpected exception executing queue item at index " + index, e);
+                recordDiagnostic(source, "ITEM_EXCEPTION", item.getPackageName(), 1,
+                        "FAILED", e.getClass().getSimpleName());
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+            }
         }, delayMs);
     }
 
-    private void executeItem(LaunchItem item) {
+    private void executeItemAndAdvance(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final int index,
+            final LaunchItem item,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
         switch (item.getType()) {
             case LaunchItem.TYPE_VOLUME:
                 applyMediaVolume(item.getVolumePercent());
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
                 break;
             case LaunchItem.TYPE_MEDIA_KEY: {
                 String targetPkg = item.getTargetPackage();
@@ -187,33 +348,171 @@ public class SequentialLaunchService extends Service {
                     targetPkg = lastLaunchedPackage;
                 }
                 sendMediaKey(item.getMediaAction(), targetPkg);
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
                 break;
             }
             case LaunchItem.TYPE_PLAYLIST_SEARCH:
                 launchPlaylistSearch(item.getSearchQuery(), item.getTargetPackage());
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
                 break;
             case LaunchItem.TYPE_APP:
             default:
                 lastLaunchedPackage = item.getPackageName();
-                launchTargetApp(item.getPackageName());
+                launchAppWithReliability(gen, source, queue, index, item, 1,
+                        autoRetryEnabled, returnHomeEnabled);
                 break;
         }
     }
 
-    private void launchTargetApp(String packageName) {
+    private void launchAppWithReliability(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final int index,
+            final LaunchItem item,
+            final int attempt,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
+        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+            return;
+        }
+
+        final String pkg = item.getPackageName();
+        final String modeTag = item.isRecreateTask() ? "recreate_task" : "normal";
+        final AppLaunchReliabilityHelper.DispatchResult dispatch = dispatchTargetApp(item);
+
+        if (!dispatch.intentSent) {
+            AppLaunchReliabilityHelper.LaunchOutcome outcome =
+                    AppLaunchReliabilityHelper.LaunchOutcome.LAUNCH_FAILED;
+            recordDiagnostic(source, "APP_LAUNCH", pkg, attempt, outcome.name(),
+                    "mode=" + modeTag + ",signal=" + dispatch.failureSignal + "," + dispatch.detail);
+
+            if (AppLaunchReliabilityHelper.shouldAutoRetry(
+                    autoRetryEnabled, attempt, outcome, dispatch.failureSignal)) {
+                scheduleAppRetry(gen, source, queue, index, item, attempt + 1,
+                        autoRetryEnabled, returnHomeEnabled);
+            } else {
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+            }
+            return;
+        }
+
+        // Intent was dispatched without exception.
+        // Only perform foreground verification if Usage Access is explicitly granted.
+        if (!AppLaunchReliabilityHelper.hasUsageStatsPermission(this)) {
+            recordDiagnostic(source, "APP_LAUNCH", pkg, attempt,
+                    AppLaunchReliabilityHelper.LaunchOutcome.INTENT_SENT_UNVERIFIED.name(),
+                    "mode=" + modeTag + ",usage_access=denied");
+            scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+            return;
+        }
+
+        // Usage Access granted: wait briefly and check UsageStatsManager off the main thread.
+        sequenceHandler.postDelayed(() -> {
+            if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                return;
+            }
+            try {
+                workerExecutor.execute(() -> {
+                    Boolean observed = AppLaunchReliabilityHelper.verifyForegroundViaUsageStats(
+                            getApplicationContext(), pkg, dispatch.dispatchWallTimeMs);
+
+                    sequenceHandler.post(() -> {
+                        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                            recordDiagnostic(source, "APP_LAUNCH", pkg, attempt,
+                                    AppLaunchReliabilityHelper.LaunchOutcome.CANCELLED.name(),
+                                    "cancelled_during_verify");
+                            return;
+                        }
+
+                        if (observed == null) {
+                            recordDiagnostic(source, "APP_LAUNCH", pkg, attempt,
+                                    AppLaunchReliabilityHelper.LaunchOutcome.INTENT_SENT_UNVERIFIED.name(),
+                                    "mode=" + modeTag + ",usage_stats=unavailable");
+                            scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+                            return;
+                        }
+
+                        AppLaunchReliabilityHelper.LaunchOutcome outcome =
+                                AppLaunchReliabilityHelper.resolveVerificationOutcome(true, observed);
+                        AppLaunchReliabilityHelper.FailureSignal signal = observed
+                                ? AppLaunchReliabilityHelper.FailureSignal.NONE
+                                : AppLaunchReliabilityHelper.FailureSignal.NOT_OBSERVED_IN_FOREGROUND;
+
+                        recordDiagnostic(source, "APP_LAUNCH", pkg, attempt, outcome.name(),
+                                "mode=" + modeTag + ",usage_access=granted");
+
+                        if (AppLaunchReliabilityHelper.shouldAutoRetry(
+                                autoRetryEnabled, attempt, outcome, signal)) {
+                            scheduleAppRetry(gen, source, queue, index, item, attempt + 1,
+                                    autoRetryEnabled, returnHomeEnabled);
+                        } else {
+                            scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+                        }
+                    });
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to run foreground verification worker", e);
+                recordDiagnostic(source, "APP_LAUNCH", pkg, attempt,
+                        AppLaunchReliabilityHelper.LaunchOutcome.INTENT_SENT_UNVERIFIED.name(),
+                        "mode=" + modeTag + ",verify_worker_err=" + e.getClass().getSimpleName());
+                scheduleNext(gen, source, queue, index + 1, autoRetryEnabled, returnHomeEnabled);
+            }
+        }, LaunchSequenceCoordinator.VERIFY_WINDOW_MS);
+    }
+
+    private void scheduleAppRetry(
+            final long gen,
+            final String source,
+            final List<LaunchItem> queue,
+            final int index,
+            final LaunchItem item,
+            final int nextAttempt,
+            final boolean autoRetryEnabled,
+            final boolean returnHomeEnabled) {
+
+        updateNotification("偵測到啟動失敗，等待重試 (" + nextAttempt + "/"
+                + AppLaunchReliabilityHelper.MAX_ATTEMPTS_WITH_RETRY + ")：" + item.getDisplayTitle());
+        sequenceHandler.postDelayed(() -> {
+            if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                return;
+            }
+            launchAppWithReliability(gen, source, queue, index, item, nextAttempt,
+                    autoRetryEnabled, returnHomeEnabled);
+        }, LaunchSequenceCoordinator.RETRY_COOLDOWN_MS);
+    }
+
+    private AppLaunchReliabilityHelper.DispatchResult dispatchTargetApp(LaunchItem item) {
+        String packageName = item.getPackageName();
+        long wallNow = System.currentTimeMillis();
         try {
             PackageManager pm = getPackageManager();
             Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                startActivity(launchIntent);
-                Log.i(TAG, "Launched package: " + packageName);
-            } else {
+            if (launchIntent == null) {
                 Log.w(TAG, "No launch intent found for: " + packageName);
+                return new AppLaunchReliabilityHelper.DispatchResult(
+                        false,
+                        AppLaunchReliabilityHelper.FailureSignal.NO_LAUNCH_INTENT,
+                        "no_launch_intent",
+                        wallNow);
             }
+            launchIntent.addFlags(AppLaunchReliabilityHelper.buildLaunchIntentFlags(item.isRecreateTask()));
+            startActivity(launchIntent);
+            Log.i(TAG, "Dispatched launch intent for package: " + packageName
+                    + " (recreateTask=" + item.isRecreateTask() + ")");
+            return new AppLaunchReliabilityHelper.DispatchResult(
+                    true,
+                    AppLaunchReliabilityHelper.FailureSignal.NONE,
+                    "intent_dispatched",
+                    wallNow);
         } catch (Exception e) {
             Log.e(TAG, "Failed to launch package: " + packageName, e);
+            return new AppLaunchReliabilityHelper.DispatchResult(
+                    false,
+                    AppLaunchReliabilityHelper.FailureSignal.START_ACTIVITY_EXCEPTION,
+                    e.getClass().getSimpleName(),
+                    wallNow);
         }
     }
 
@@ -288,9 +587,9 @@ public class SequentialLaunchService extends Service {
                 intent.setPackage(targetPackage.trim());
             }
             startActivity(intent);
-            Log.i(TAG, "Launched playlist search: query=" + query + ", pkg=" + targetPackage);
+            Log.i(TAG, "Launched playlist search for pkg=" + targetPackage);
         } catch (Exception e) {
-            Log.e(TAG, "Failed to launch playlist search: " + query, e);
+            Log.e(TAG, "Failed to launch playlist search", e);
         }
     }
 
@@ -306,18 +605,40 @@ public class SequentialLaunchService extends Service {
         }
     }
 
-    private void finishSequence() {
-        isSequenceRunning.set(false);
-        releaseWakeLock();
-        updateNotification("序列啟動完成（FYT 防殺保活運行中）");
+    private void finishSequence(long gen, String source) {
+        if (sequenceCoordinator.finishSequence(gen)) {
+            releaseWakeLock();
+            recordDiagnostic(source, "SEQUENCE_FINISH", "", 0, "COMPLETED", "gen=" + gen);
+            updateNotification("序列啟動完成（FYT 防殺保活運行中）");
+        }
     }
 
-    private void cancelPendingSequence() {
-        if (mainHandler != null) {
-            mainHandler.removeCallbacksAndMessages(null);
+    private void clearSequenceCallbacksOnly() {
+        if (activeCleanupCancelFlag != null) {
+            activeCleanupCancelFlag.set(true);
+            activeCleanupCancelFlag = null;
         }
-        isSequenceRunning.set(false);
+        if (sequenceHandler != null) {
+            sequenceHandler.removeCallbacksAndMessages(null);
+        }
+    }
+
+    private void cancelPendingSequence(String reason) {
+        boolean wasRunning = sequenceCoordinator.isRunning();
+        sequenceCoordinator.cancelActiveSequence();
+        clearSequenceCallbacksOnly();
         releaseWakeLock();
+        if (wasRunning) {
+            recordDiagnostic("system", "SEQUENCE_CANCEL", "", 0, "CANCELLED", reason);
+        }
+    }
+
+    private void recordDiagnostic(String source, String eventType, String pkg,
+                                  int attempt, String outcome, String detail) {
+        String line = AppLaunchReliabilityHelper.formatDiagnosticLine(
+                System.currentTimeMillis(), source, eventType, pkg, attempt, outcome, detail);
+        Log.i(TAG, line);
+        PrefsManager.appendDiagnosticLog(this, line);
     }
 
     // endregion
@@ -336,7 +657,7 @@ public class SequentialLaunchService extends Service {
                     wifiFailoverOffset = 0;
                     if (!hasCheckedOtaThisSession && PrefsManager.isAutoCheckUpdateEnabled(SequentialLaunchService.this)) {
                         hasCheckedOtaThisSession = true;
-                        mainHandler.postDelayed(() -> runSilentOtaCheck(), 10_000L);
+                        guardHandler.postDelayed(() -> runSilentOtaCheck(), 10_000L);
                     }
                 }
 
@@ -371,7 +692,7 @@ public class SequentialLaunchService extends Service {
                     BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                     String targetAddr = PrefsManager.getBluetoothTargetAddress(context);
                     if (device != null && !targetAddr.isEmpty() && targetAddr.equalsIgnoreCase(device.getAddress())) {
-                        mainHandler.postDelayed(() -> attemptBluetoothReconnect(), 2500L);
+                        guardHandler.postDelayed(() -> attemptBluetoothReconnect(), 2500L);
                     }
                 }
             }
@@ -384,8 +705,9 @@ public class SequentialLaunchService extends Service {
     }
 
     private void scheduleWifiReconnectDebounced() {
-        mainHandler.removeCallbacks(wifiReconnectRunnable);
-        mainHandler.postDelayed(wifiReconnectRunnable, WIFI_DEBOUNCE_MS);
+        if (guardHandler == null) return;
+        guardHandler.removeCallbacks(wifiReconnectRunnable);
+        guardHandler.postDelayed(wifiReconnectRunnable, WIFI_DEBOUNCE_MS);
     }
 
     @SuppressLint("MissingPermission")
@@ -453,7 +775,7 @@ public class SequentialLaunchService extends Service {
             if (adapter == null) return;
             if (!adapter.isEnabled()) {
                 adapter.enable();
-                mainHandler.postDelayed(this::connectBluetoothProfiles, 2500L);
+                guardHandler.postDelayed(this::connectBluetoothProfiles, 2500L);
             } else {
                 connectBluetoothProfiles();
             }
@@ -549,7 +871,7 @@ public class SequentialLaunchService extends Service {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FytAutoStart:LaunchWakeLock");
-            wakeLock.acquire(Math.max(10_000L, timeoutMs));
+            wakeLock.acquire(Math.max(LaunchSequenceCoordinator.MIN_WAKELOCK_MS, timeoutMs));
         }
     }
 
@@ -606,7 +928,13 @@ public class SequentialLaunchService extends Service {
 
     @Override
     public void onDestroy() {
-        cancelPendingSequence();
+        cancelPendingSequence("service_destroyed");
+        if (guardHandler != null) {
+            guardHandler.removeCallbacksAndMessages(null);
+        }
+        if (workerExecutor != null) {
+            workerExecutor.shutdownNow();
+        }
         if (connectivityManager != null && wifiNetworkCallback != null) {
             try {
                 connectivityManager.unregisterNetworkCallback(wifiNetworkCallback);
