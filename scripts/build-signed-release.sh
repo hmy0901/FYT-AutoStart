@@ -94,9 +94,9 @@ echo "[INFO] Verifying APK signature with apksigner..."
 VERIFY_OUT="$("$APKSIGNER" verify --print-certs --verbose "$SIGNED_APK")"
 echo "$VERIFY_OUT"
 
-ACTUAL_CERT_SHA256="$(echo "$VERIFY_OUT" | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF); exit}')"
+ACTUAL_CERT_SHA256="$(echo "$VERIFY_OUT" | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
 if [ -z "$ACTUAL_CERT_SHA256" ]; then
-  echo "[ERROR] Could not extract Signer #1 certificate SHA-256 digest" >&2
+  echo "[ERROR] Could not extract certificate SHA-256 digest" >&2
   exit 1
 fi
 
