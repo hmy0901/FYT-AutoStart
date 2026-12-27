@@ -2,13 +2,12 @@ package com.fyt.autostart;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.Uri;
+import android.content.res.Configuration;
 import android.net.wifi.ScanResult;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -18,6 +17,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,83 +25,63 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
-public class NetworkToolsTabFragment extends Fragment {
+public class NetworkVoiceFragment extends Fragment {
+
+    private LinearLayout rootColumns;
+    private LinearLayout colPrimary;
+    private LinearLayout colSecondary;
 
     private TextView tvLocationStatus;
-    private SwitchCompat switchWifiGuard;
-    private SwitchCompat switchWifiBootConnect;
+    private MaterialSwitch switchWifiGuard;
+    private MaterialSwitch switchWifiBootConnect;
     private RecyclerView rvWifiSsids;
     private TextView tvWifiEmptyHint;
 
-    private SwitchCompat switchBtAutoReconnect;
+    private MaterialSwitch switchBtAutoReconnect;
     private TextView tvBtTargetDevice;
 
-    private SwitchCompat switchGeminiDirectMode;
+    private MaterialSwitch switchGeminiDirectMode;
     private TextView tvA11yAssistStatus;
-
-    private TextView tvCurrentVersion;
-    private TextView tvUpdateChannelStatus;
-    private SwitchCompat switchAutoCheckUpdate;
-    private SwitchCompat switchAutoDownloadInstall;
-    private SwitchCompat switchIncludeBeta;
 
     private final List<String> wifiSsids = new ArrayList<>();
     private WifiSsidAdapter wifiAdapter;
-
     private ActivityResultLauncher<String[]> locationPermLauncher;
-    private ActivityResultLauncher<String> exportBackupLauncher;
-    private ActivityResultLauncher<String[]> importBackupLauncher;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         locationPermLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(),
                 result -> updateLocationStatus());
-
-        exportBackupLauncher = registerForActivityResult(
-                new ActivityResultContracts.CreateDocument("application/json"),
-                uri -> {
-                    if (uri != null) writeBackupToUri(uri);
-                });
-
-        importBackupLauncher = registerForActivityResult(
-                new ActivityResultContracts.OpenDocument(),
-                uri -> {
-                    if (uri != null) readAndImportBackupFromUri(uri);
-                });
     }
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_network_tools, container, false);
+        return inflater.inflate(R.layout.fragment_network_voice, container, false);
     }
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+
+        rootColumns = view.findViewById(R.id.networkRootColumns);
+        colPrimary = view.findViewById(R.id.networkColPrimary);
+        colSecondary = view.findViewById(R.id.networkColSecondary);
 
         tvLocationStatus = view.findViewById(R.id.tvLocationStatus);
         switchWifiGuard = view.findViewById(R.id.switchWifiGuard);
@@ -115,14 +95,6 @@ public class NetworkToolsTabFragment extends Fragment {
         switchGeminiDirectMode = view.findViewById(R.id.switchGeminiDirectMode);
         tvA11yAssistStatus = view.findViewById(R.id.tvA11yAssistStatus);
 
-        tvCurrentVersion = view.findViewById(R.id.tvCurrentVersion);
-        tvUpdateChannelStatus = view.findViewById(R.id.tvUpdateChannelStatus);
-        switchAutoCheckUpdate = view.findViewById(R.id.switchAutoCheckUpdate);
-        switchAutoDownloadInstall = view.findViewById(R.id.switchAutoDownloadInstall);
-        switchIncludeBeta = view.findViewById(R.id.switchIncludeBeta);
-
-        tvCurrentVersion.setText("目前版本：v" + BuildConfig.VERSION_NAME);
-
         wifiAdapter = new WifiSsidAdapter(view.getContext(), wifiSsids, () -> {
             PrefsManager.saveWifiSsidList(view.getContext(), wifiSsids);
             updateWifiEmptyState();
@@ -130,7 +102,13 @@ public class NetworkToolsTabFragment extends Fragment {
         rvWifiSsids.setLayoutManager(new LinearLayoutManager(view.getContext()));
         rvWifiSsids.setAdapter(wifiAdapter);
 
+        applyResponsiveLayout(getResources().getConfiguration());
         setupListeners(view);
+    }
+
+    @Override
+    public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
+        super.onViewStateRestored(savedInstanceState);
         reloadFromPrefs();
     }
 
@@ -141,11 +119,39 @@ public class NetworkToolsTabFragment extends Fragment {
         updateA11yAssistStatus();
     }
 
+    public void applyResponsiveLayout(Configuration config) {
+        if (rootColumns == null || colPrimary == null || colSecondary == null) return;
+        boolean twoCol = config.screenWidthDp >= 840;
+        int gapPx = (int) (14 * getResources().getDisplayMetrics().density);
+
+        if (twoCol) {
+            rootColumns.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lpA = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpA.setMarginEnd(gapPx / 2);
+            LinearLayout.LayoutParams lpB = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpB.setMarginStart(gapPx / 2);
+            colPrimary.setLayoutParams(lpA);
+            colSecondary.setLayoutParams(lpB);
+        } else {
+            rootColumns.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            colPrimary.setLayoutParams(lp);
+            colSecondary.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
     public void reloadFromPrefs() {
         Context ctx = getContext();
         if (ctx == null || switchWifiGuard == null) return;
 
-        detachSwitchListeners();
+        switchWifiGuard.setOnCheckedChangeListener(null);
+        switchWifiBootConnect.setOnCheckedChangeListener(null);
+        switchBtAutoReconnect.setOnCheckedChangeListener(null);
+        switchGeminiDirectMode.setOnCheckedChangeListener(null);
 
         switchWifiGuard.setChecked(PrefsManager.isWifiGuardEnabled(ctx));
         switchWifiBootConnect.setChecked(PrefsManager.isWifiBootConnectEnabled(ctx));
@@ -160,47 +166,10 @@ public class NetworkToolsTabFragment extends Fragment {
 
         switchGeminiDirectMode.setChecked(PrefsManager.isGeminiDirectVoiceMode(ctx));
 
-        switchAutoCheckUpdate.setChecked(PrefsManager.isAutoCheckUpdateEnabled(ctx));
-        switchAutoDownloadInstall.setChecked(PrefsManager.isAutoDownloadInstallEnabled(ctx));
-        boolean includeBeta = PrefsManager.isIncludeBetaUpdatesEnabled(ctx);
-        switchIncludeBeta.setChecked(includeBeta);
-        updateChannelStatusLabel(includeBeta);
-
-        attachSwitchListeners();
-    }
-
-    private void updateChannelStatusLabel(boolean includeBeta) {
-        if (tvUpdateChannelStatus == null) return;
-        if (includeBeta) {
-            tvUpdateChannelStatus.setText("目前頻道：正式版 + Beta 測試版（優先安裝較新版本）");
-        } else {
-            tvUpdateChannelStatus.setText("目前頻道：僅正式版（關閉 Beta 不會強制降級）");
-        }
-    }
-
-    private void detachSwitchListeners() {
-        switchWifiGuard.setOnCheckedChangeListener(null);
-        switchWifiBootConnect.setOnCheckedChangeListener(null);
-        switchBtAutoReconnect.setOnCheckedChangeListener(null);
-        switchGeminiDirectMode.setOnCheckedChangeListener(null);
-        switchAutoCheckUpdate.setOnCheckedChangeListener(null);
-        switchAutoDownloadInstall.setOnCheckedChangeListener(null);
-        switchIncludeBeta.setOnCheckedChangeListener(null);
-    }
-
-    private void attachSwitchListeners() {
-        Context ctx = getContext();
-        if (ctx == null) return;
         switchWifiGuard.setOnCheckedChangeListener((b, c) -> PrefsManager.setWifiGuardEnabled(ctx, c));
         switchWifiBootConnect.setOnCheckedChangeListener((b, c) -> PrefsManager.setWifiBootConnectEnabled(ctx, c));
         switchBtAutoReconnect.setOnCheckedChangeListener((b, c) -> PrefsManager.setBluetoothAutoReconnectEnabled(ctx, c));
         switchGeminiDirectMode.setOnCheckedChangeListener((b, c) -> PrefsManager.setGeminiDirectVoiceMode(ctx, c));
-        switchAutoCheckUpdate.setOnCheckedChangeListener((b, c) -> PrefsManager.setAutoCheckUpdateEnabled(ctx, c));
-        switchAutoDownloadInstall.setOnCheckedChangeListener((b, c) -> PrefsManager.setAutoDownloadInstallEnabled(ctx, c));
-        switchIncludeBeta.setOnCheckedChangeListener((b, c) -> {
-            PrefsManager.setIncludeBetaUpdatesEnabled(ctx, c);
-            updateChannelStatusLabel(c);
-        });
     }
 
     private void setupListeners(View view) {
@@ -223,6 +192,18 @@ public class NetworkToolsTabFragment extends Fragment {
         });
 
         view.findViewById(R.id.btnPickBtDevice).setOnClickListener(v -> showPairedBluetoothPicker());
+        view.findViewById(R.id.btnTestBtReconnect).setOnClickListener(v -> {
+            Context ctx = getContext();
+            if (ctx == null) return;
+            if (PrefsManager.getBluetoothTargetAddress(ctx).isEmpty()) {
+                Toast.makeText(ctx, "請先指定已配對的目標藍牙裝置", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent intent = new Intent(ctx, SequentialLaunchService.class);
+            intent.setAction(SequentialLaunchService.ACTION_TEST_BT);
+            ContextCompat.startForegroundService(ctx, intent);
+            Toast.makeText(ctx, "已觸發藍牙重連測試", Toast.LENGTH_SHORT).show();
+        });
 
         view.findViewById(R.id.cardA11yAssistPerm).setOnClickListener(v -> openAccessibilitySettings());
         view.findViewById(R.id.btnGrantA11yAssist).setOnClickListener(v -> openAccessibilitySettings());
@@ -245,17 +226,6 @@ public class NetworkToolsTabFragment extends Fragment {
                 startActivity(new Intent(ctx, GeminiVoiceBridgeActivity.class));
             }
         });
-
-        view.findViewById(R.id.btnExportBackup).setOnClickListener(v -> {
-            String dateStr = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
-            exportBackupLauncher.launch("FYT-AutoStart-Backup-" + dateStr + ".json");
-        });
-
-        view.findViewById(R.id.btnImportBackup).setOnClickListener(v ->
-                importBackupLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}));
-
-        view.findViewById(R.id.btnCheckUpdateNow).setOnClickListener(v -> checkUpdatesManually());
-        view.findViewById(R.id.btnUnknownSourcePerm).setOnClickListener(v -> openUnknownSourcesSettings());
     }
 
     private void updateLocationStatus() {
@@ -264,11 +234,11 @@ public class NetworkToolsTabFragment extends Fragment {
         boolean fineGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
         if (fineGranted) {
-            tvLocationStatus.setText("✓ 已授權精確定位");
-            tvLocationStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_green));
+            tvLocationStatus.setText("已授權精確定位");
+            tvLocationStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_success));
         } else {
-            tvLocationStatus.setText("✗ 未授權（點擊一鍵授權）");
-            tvLocationStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_amber));
+            tvLocationStatus.setText("未授權（點擊授予）");
+            tvLocationStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warning));
         }
     }
 
@@ -277,11 +247,11 @@ public class NetworkToolsTabFragment extends Fragment {
         if (ctx == null || tvA11yAssistStatus == null) return;
         boolean enabled = AssistTriggerAccessibilityService.isServiceEnabled(ctx);
         if (enabled) {
-            tvA11yAssistStatus.setText("✓ 已開啟（可模擬 OK Google 語音浮層）");
-            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_green));
+            tvA11yAssistStatus.setText("已開啟（模擬系統級 OK Google 語音浮層）");
+            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_success));
         } else {
-            tvA11yAssistStatus.setText("✗ 未開啟（點擊前往授權）");
-            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_amber));
+            tvA11yAssistStatus.setText("未開啟（點此設定，不讀取螢幕內容）");
+            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warning));
         }
     }
 
@@ -313,7 +283,7 @@ public class NetworkToolsTabFragment extends Fragment {
         et.setHint("輸入 Wi-Fi 名稱 (SSID)");
         et.setSingleLine(true);
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("手動新增 Wi-Fi SSID")
                 .setView(et)
                 .setPositiveButton("新增", (d, w) -> addWifiSsid(et.getText().toString().trim()))
@@ -352,7 +322,7 @@ public class NetworkToolsTabFragment extends Fragment {
         }
 
         String[] items = uniqueSsids.toArray(new String[0]);
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("選擇附近的 Wi-Fi SSID")
                 .setItems(items, (d, which) -> addWifiSsid(items[which]))
                 .setNegativeButton("取消", null)
@@ -406,7 +376,7 @@ public class NetworkToolsTabFragment extends Fragment {
             labels[i] = name + " (" + d.getAddress() + ")";
         }
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("選擇要自動重連的藍牙裝置")
                 .setItems(labels, (dialog, which) -> {
                     BluetoothDevice chosen = deviceList.get(which);
@@ -428,115 +398,6 @@ public class NetworkToolsTabFragment extends Fragment {
             tvBtTargetDevice.setText("目標裝置：尚未指定");
         } else {
             tvBtTargetDevice.setText("目標裝置：" + name + " (" + addr + ")");
-        }
-    }
-
-    private void writeBackupToUri(Uri uri) {
-        Context ctx = getContext();
-        if (ctx == null) return;
-        try {
-            String json = PrefsManager.exportBackupJson(ctx);
-            try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
-                if (os != null) {
-                    os.write(json.getBytes(StandardCharsets.UTF_8));
-                    os.flush();
-                }
-            }
-            Toast.makeText(ctx, "設定檔匯出成功！", Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(ctx, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void readAndImportBackupFromUri(Uri uri) {
-        Context ctx = getContext();
-        if (ctx == null) return;
-        try {
-            StringBuilder sb = new StringBuilder();
-            try (InputStream is = ctx.getContentResolver().openInputStream(uri);
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line).append('\n');
-                }
-            }
-            PrefsManager.BackupImportResult result = PrefsManager.importBackupJson(ctx, sb.toString());
-            if (result.success) {
-                if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).reloadAllTabs();
-                } else {
-                    reloadFromPrefs();
-                }
-                new AlertDialog.Builder(ctx)
-                        .setTitle("設定檔匯入成功")
-                        .setMessage("已成功載入：\n• 啟動序列項目：" + result.queueCount
-                                + " 筆\n• Wi-Fi SSID 清單：" + result.wifiCount + " 組")
-                        .setPositiveButton("確定", null)
-                        .show();
-            } else {
-                new AlertDialog.Builder(ctx)
-                        .setTitle("設定檔匯入失敗")
-                        .setMessage(result.errorMessage)
-                        .setPositiveButton("確定", null)
-                        .show();
-            }
-        } catch (Exception e) {
-            Toast.makeText(ctx, "讀取檔案失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void checkUpdatesManually() {
-        Context ctx = getContext();
-        if (ctx == null) return;
-        Toast.makeText(ctx, "正在檢查 GitHub 更新...", Toast.LENGTH_SHORT).show();
-        boolean includeBeta = PrefsManager.isIncludeBetaUpdatesEnabled(ctx);
-
-        GitHubUpdateManager.checkForUpdates(ctx, includeBeta, new GitHubUpdateManager.UpdateCheckCallback() {
-            @Override
-            public void onUpdateAvailable(GitHubUpdateManager.ReleaseInfo release) {
-                if (!isAdded()) return;
-                if (PrefsManager.isAutoDownloadInstallEnabled(ctx)) {
-                    GitHubUpdateManager.downloadAndInstall(ctx, release);
-                } else {
-                    String badge = release.isPrerelease ? " [Beta 測試版]" : " [正式版]";
-                    new AlertDialog.Builder(ctx)
-                            .setTitle("發現新版本 " + release.tagName + badge)
-                            .setMessage(release.releaseNotes.isEmpty()
-                                    ? "是否立即下載並安裝更新？"
-                                    : release.releaseNotes)
-                            .setPositiveButton("立即下載安裝", (d, w) ->
-                                    GitHubUpdateManager.downloadAndInstall(ctx, release))
-                            .setNegativeButton("稍後再說", null)
-                            .show();
-                }
-            }
-
-            @Override
-            public void onUpToDate(String currentVersion) {
-                if (!isAdded()) return;
-                Toast.makeText(ctx, "目前已是最新版本 (v" + currentVersion + ")", Toast.LENGTH_SHORT).show();
-            }
-
-            @Override
-            public void onError(String message) {
-                if (!isAdded()) return;
-                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    private void openUnknownSourcesSettings() {
-        Context ctx = getContext();
-        if (ctx == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + ctx.getPackageName())));
-            } catch (Exception e) {
-                Toast.makeText(ctx, "無法開啟安裝未知應用程式設定", Toast.LENGTH_SHORT).show();
-            }
-        } else {
-            Toast.makeText(ctx, "此 Android 版本無需額外授權", Toast.LENGTH_SHORT).show();
         }
     }
 }

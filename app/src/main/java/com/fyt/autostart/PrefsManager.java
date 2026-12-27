@@ -2,6 +2,7 @@ package com.fyt.autostart;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -10,8 +11,10 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class PrefsManager {
     private static final String PREFS_NAME = "fyt_auto_start_prefs";
@@ -19,15 +22,26 @@ public final class PrefsManager {
     private static final String KEY_AUTO_START_ENABLED = "auto_start_enabled";
     private static final String KEY_RETURN_HOME_ENABLED = "return_home_enabled";
 
-    // Pre-launch Background Cleanup (v1.3.0)
+    // UI Theme (v1.3.0-beta.2)
+    public static final String THEME_SYSTEM = "system";
+    public static final String THEME_LIGHT = "light";
+    public static final String THEME_DARK = "dark";
+    private static final String KEY_THEME_MODE = "ui_theme_mode";
+
+    // Pre-launch Background Cleanup (v1.3.0-beta.1 & beta.2)
     private static final String KEY_PRE_LAUNCH_CLEANUP_ENABLED = "pre_launch_cleanup_enabled";
+    private static final String KEY_PRE_LAUNCH_CLEANUP_MODE = "pre_launch_cleanup_mode";
     private static final String KEY_PRE_LAUNCH_CLEANUP_SCOPE = "pre_launch_cleanup_scope";
     private static final String KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC = "pre_launch_cleanup_wait_sec";
+    private static final String KEY_CLEANUP_EXCLUDED_PACKAGES = "cleanup_excluded_packages_json";
+    private static final String KEY_SHIZUKU_FORCE_STOP_ENABLED = "shizuku_force_stop_enabled";
+    private static final String KEY_SHIZUKU_FORCE_STOP_CONSENTED = "shizuku_force_stop_consented_json";
+    private static final String KEY_LAST_CLEANUP_RESULT = "last_cleanup_result_json";
 
     // Launch Reliability (v1.3.0)
     private static final String KEY_AUTO_RETRY_FAILED_LAUNCH = "auto_retry_failed_launch";
     private static final String KEY_DIAGNOSTIC_LOGS = "launch_diagnostic_logs_json";
-    private static final int MAX_DIAGNOSTIC_LOGS = 100;
+    private static final int MAX_DIAGNOSTIC_LOGS = 120;
 
     // Wi-Fi Guard
     private static final String KEY_WIFI_GUARD_ENABLED = "wifi_guard_enabled";
@@ -47,14 +61,17 @@ public final class PrefsManager {
     private static final String KEY_AUTO_DOWNLOAD_INSTALL = "ota_auto_download_install";
     private static final String KEY_INCLUDE_BETA_UPDATES = "ota_include_beta";
 
-    public static final int CURRENT_BACKUP_FORMAT_VERSION = 2;
+    public static final int CURRENT_BACKUP_FORMAT_VERSION = 3;
 
     // Default values exposed as constants for deterministic testing
+    public static final String DEFAULT_THEME_MODE = THEME_SYSTEM;
     public static final boolean DEFAULT_AUTO_START_ENABLED = true;
     public static final boolean DEFAULT_RETURN_HOME_ENABLED = true;
     public static final boolean DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED = false;
+    public static final String DEFAULT_PRE_LAUNCH_CLEANUP_MODE = CleanupMode.AUTO;
     public static final String DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE = BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS;
     public static final int DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC = BackgroundCleanupPolicy.DEFAULT_WAIT_SECONDS;
+    public static final boolean DEFAULT_SHIZUKU_FORCE_STOP_ENABLED = false;
     public static final boolean DEFAULT_AUTO_RETRY_FAILED_LAUNCH = false;
     public static final boolean DEFAULT_WIFI_GUARD_ENABLED = false;
     public static final boolean DEFAULT_WIFI_BOOT_CONNECT_ENABLED = true;
@@ -68,6 +85,20 @@ public final class PrefsManager {
 
     private static SharedPreferences getPrefs(Context context) {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static String normalizeThemeMode(String raw) {
+        if (THEME_LIGHT.equals(raw)) return THEME_LIGHT;
+        if (THEME_DARK.equals(raw)) return THEME_DARK;
+        return THEME_SYSTEM;
+    }
+
+    public static String getThemeMode(Context context) {
+        return normalizeThemeMode(getPrefs(context).getString(KEY_THEME_MODE, DEFAULT_THEME_MODE));
+    }
+
+    public static void setThemeMode(Context context, String mode) {
+        getPrefs(context).edit().putString(KEY_THEME_MODE, normalizeThemeMode(mode)).apply();
     }
 
     public static boolean isAutoStartEnabled(Context context) {
@@ -94,6 +125,17 @@ public final class PrefsManager {
         getPrefs(context).edit().putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, enabled).apply();
     }
 
+    public static String getPreLaunchCleanupMode(Context context) {
+        return CleanupMode.normalize(
+                getPrefs(context).getString(KEY_PRE_LAUNCH_CLEANUP_MODE, DEFAULT_PRE_LAUNCH_CLEANUP_MODE));
+    }
+
+    public static void setPreLaunchCleanupMode(Context context, String mode) {
+        getPrefs(context).edit()
+                .putString(KEY_PRE_LAUNCH_CLEANUP_MODE, CleanupMode.normalize(mode))
+                .apply();
+    }
+
     public static String getPreLaunchCleanupScope(Context context) {
         String raw = getPrefs(context).getString(KEY_PRE_LAUNCH_CLEANUP_SCOPE, DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE);
         return BackgroundCleanupPolicy.normalizeScope(raw);
@@ -114,6 +156,51 @@ public final class PrefsManager {
         getPrefs(context).edit()
                 .putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC, BackgroundCleanupPolicy.normalizeWaitSeconds(seconds))
                 .apply();
+    }
+
+    public static Set<String> getCleanupExcludedPackages(Context context) {
+        return readStringSetJson(getPrefs(context).getString(KEY_CLEANUP_EXCLUDED_PACKAGES, "[]"));
+    }
+
+    public static void saveCleanupExcludedPackages(Context context, Set<String> packages) {
+        getPrefs(context).edit()
+                .putString(KEY_CLEANUP_EXCLUDED_PACKAGES, writeStringSetJson(packages).toString())
+                .apply();
+    }
+
+    public static boolean isShizukuForceStopEnabled(Context context) {
+        return getPrefs(context).getBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, DEFAULT_SHIZUKU_FORCE_STOP_ENABLED);
+    }
+
+    public static void setShizukuForceStopEnabled(Context context, boolean enabled) {
+        getPrefs(context).edit().putBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, enabled).apply();
+    }
+
+    public static Set<String> getShizukuForceStopConsentedPackages(Context context) {
+        return readStringSetJson(getPrefs(context).getString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, "[]"));
+    }
+
+    public static void saveShizukuForceStopConsentedPackages(Context context, Set<String> packages) {
+        getPrefs(context).edit()
+                .putString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, writeStringSetJson(packages).toString())
+                .apply();
+    }
+
+    public static void saveLastCleanupResult(Context context, CleanupMode.CleanupResult result) {
+        if (context == null || result == null) return;
+        getPrefs(context).edit()
+                .putString(KEY_LAST_CLEANUP_RESULT, result.toJson().toString())
+                .apply();
+    }
+
+    public static CleanupMode.CleanupResult getLastCleanupResult(Context context) {
+        if (context == null) return null;
+        return CleanupMode.CleanupResult.fromJson(getPrefs(context).getString(KEY_LAST_CLEANUP_RESULT, ""));
+    }
+
+    public static void clearLastCleanupResult(Context context) {
+        if (context == null) return;
+        getPrefs(context).edit().remove(KEY_LAST_CLEANUP_RESULT).apply();
     }
 
     public static boolean isAutoRetryFailedLaunchEnabled(Context context) {
@@ -266,6 +353,95 @@ public final class PrefsManager {
         getPrefs(context).edit().putString(KEY_DIAGNOSTIC_LOGS, "[]").apply();
     }
 
+    /**
+     * Exports privacy-safe diagnostic text (no passwords, SSIDs, search queries, or screen content).
+     */
+    public static String exportPrivacySafeDiagnosticsText(Context context) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("FYT-AutoStart 診斷報告\n");
+        sb.append("App Version: ").append(BuildConfig.VERSION_NAME)
+                .append(" (code=").append(BuildConfig.VERSION_CODE).append(")\n");
+        sb.append("Package: ").append(context.getPackageName()).append('\n');
+        sb.append("Android: ").append(Build.VERSION.RELEASE)
+                .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Exported At: ")
+                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
+                .append("\n\n");
+
+        CleanupCapabilityEvaluator.DeviceEnvironment env =
+                CleanupEngine.inspectEnvironment(context, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
+        String reqMode = getPreLaunchCleanupMode(context);
+        CleanupCapabilityEvaluator.ResolutionResult res = CleanupCapabilityEvaluator.resolve(reqMode, env);
+
+        sb.append("=== 清理能力狀態 ===\n");
+        sb.append("清理開關: ").append(isPreLaunchCleanupEnabled(context)).append('\n');
+        sb.append("選擇模式: ").append(reqMode).append('\n');
+        sb.append("實際解析後端: ").append(res.resolvedBackendId.isEmpty() ? "<none>" : res.resolvedBackendId)
+                .append(" (").append(res.status.name()).append(")\n");
+        sb.append("說明: ").append(res.explanation).append('\n');
+        sb.append("範圍: ").append(getPreLaunchCleanupScope(context))
+                .append(", 等待: ").append(getPreLaunchCleanupWaitSeconds(context)).append("s\n");
+        sb.append("自動重試: ").append(isAutoRetryFailedLaunchEnabled(context))
+                .append(", Usage Access: ").append(AppLaunchReliabilityHelper.hasUsageStatsPermission(context))
+                .append("\n\n");
+
+        CleanupMode.CleanupResult last = getLastCleanupResult(context);
+        sb.append("=== 最近一次清理結果 ===\n");
+        if (last == null) {
+            sb.append("尚未執行清理\n\n");
+        } else {
+            sb.append(last.toCompactSummary()).append('\n');
+            sb.append("作用類型: ").append(CleanupMode.getActionKindLabel(last.actionKind)).append('\n');
+            if (!last.limitationNote.isEmpty()) {
+                sb.append("限制說明: ").append(last.limitationNote).append('\n');
+            }
+            for (CleanupMode.CleanupItemResult item : last.items) {
+                sb.append("  - ").append(item.packageName)
+                        .append(" : ").append(item.status.name())
+                        .append(" (").append(item.detail).append(")\n");
+            }
+            sb.append('\n');
+        }
+
+        sb.append("=== 啟動與序列診斷紀錄 ===\n");
+        List<String> logs = getDiagnosticLogs(context);
+        if (logs.isEmpty()) {
+            sb.append("（無紀錄）\n");
+        } else {
+            for (int i = logs.size() - 1; i >= 0; i--) {
+                sb.append(logs.get(i)).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    private static Set<String> readStringSetJson(String json) {
+        Set<String> set = new LinkedHashSet<>();
+        try {
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                String v = array.optString(i, "").trim();
+                if (!v.isEmpty()) {
+                    set.add(v);
+                }
+            }
+        } catch (JSONException ignored) {
+        }
+        return set;
+    }
+
+    private static JSONArray writeStringSetJson(Set<String> values) {
+        JSONArray array = new JSONArray();
+        if (values != null) {
+            for (String v : values) {
+                if (v != null && !v.trim().isEmpty()) {
+                    array.put(v.trim());
+                }
+            }
+        }
+        return array;
+    }
+
     public static List<LaunchItem> parseLaunchQueueJson(String json) {
         List<LaunchItem> items = new ArrayList<>();
         try {
@@ -340,15 +516,19 @@ public final class PrefsManager {
     }
 
     /**
-     * Pure-Java representation of all backed-up preferences for deterministic serialization,
-     * migration from legacy v1 backups, and unit testing without Android Context.
+     * Pure-Java representation of backed-up preferences.
+     * High-side-effect force-stop privileges and OS permission states are NEVER trusted from JSON import.
      */
     public static final class BackupSnapshot {
+        public String themeMode = DEFAULT_THEME_MODE;
         public boolean autoStartEnabled = DEFAULT_AUTO_START_ENABLED;
         public boolean returnHomeEnabled = DEFAULT_RETURN_HOME_ENABLED;
         public boolean preLaunchCleanupEnabled = DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED;
+        public String preLaunchCleanupMode = DEFAULT_PRE_LAUNCH_CLEANUP_MODE;
         public String preLaunchCleanupScope = DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE;
         public int preLaunchCleanupWaitSeconds = DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC;
+        public Set<String> cleanupExcludedPackages = new LinkedHashSet<>();
+        public boolean shizukuForceStopEnabled = false; // always false after import until locally confirmed
         public boolean autoRetryFailedLaunch = DEFAULT_AUTO_RETRY_FAILED_LAUNCH;
         public List<LaunchItem> launchQueue = new ArrayList<>();
 
@@ -388,12 +568,15 @@ public final class PrefsManager {
         root.put("appVersion", appVersion == null ? "" : appVersion);
         root.put("exportedAt", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
 
+        root.put("themeMode", normalizeThemeMode(snapshot.themeMode));
         root.put("autoStartEnabled", snapshot.autoStartEnabled);
         root.put("returnHomeEnabled", snapshot.returnHomeEnabled);
         root.put("preLaunchCleanupEnabled", snapshot.preLaunchCleanupEnabled);
+        root.put("preLaunchCleanupMode", CleanupMode.normalize(snapshot.preLaunchCleanupMode));
         root.put("preLaunchCleanupScope", BackgroundCleanupPolicy.normalizeScope(snapshot.preLaunchCleanupScope));
         root.put("preLaunchCleanupWaitSeconds",
                 BackgroundCleanupPolicy.normalizeWaitSeconds(snapshot.preLaunchCleanupWaitSeconds));
+        root.put("cleanupExcludedPackages", writeStringSetJson(snapshot.cleanupExcludedPackages));
         root.put("autoRetryFailedLaunch", snapshot.autoRetryFailedLaunch);
         root.put("launchQueue", serializeLaunchQueue(snapshot.launchQueue));
 
@@ -423,8 +606,8 @@ public final class PrefsManager {
     }
 
     /**
-     * Parses and validates a backup JSON string without mutating any persisted state.
-     * Supports v1 (v1.2.x) and v2 (v1.3.x) backups; missing fields adopt safe defaults.
+     * Parses and validates a backup JSON string (v1, v2, or v3) without mutating persisted state.
+     * High-side-effect force-stop flags cannot be enabled via JSON import and require local consent.
      */
     public static BackupParseResult parseAndValidateBackupJson(String jsonStr) {
         if (jsonStr == null || jsonStr.trim().isEmpty()) {
@@ -438,6 +621,13 @@ public final class PrefsManager {
 
             BackupSnapshot snapshot = new BackupSnapshot();
 
+            if (root.has("themeMode")) {
+                Object rawTheme = root.get("themeMode");
+                if (!(rawTheme instanceof String)) {
+                    return new BackupParseResult(false, null, "欄位 themeMode 型別錯誤");
+                }
+                snapshot.themeMode = normalizeThemeMode((String) rawTheme);
+            }
             if (root.has("autoStartEnabled")) {
                 snapshot.autoStartEnabled = requireBoolean(root, "autoStartEnabled");
             }
@@ -446,6 +636,13 @@ public final class PrefsManager {
             }
             if (root.has("preLaunchCleanupEnabled")) {
                 snapshot.preLaunchCleanupEnabled = requireBoolean(root, "preLaunchCleanupEnabled");
+            }
+            if (root.has("preLaunchCleanupMode")) {
+                Object rawMode = root.get("preLaunchCleanupMode");
+                if (!(rawMode instanceof String)) {
+                    return new BackupParseResult(false, null, "欄位 preLaunchCleanupMode 型別錯誤");
+                }
+                snapshot.preLaunchCleanupMode = CleanupMode.normalize((String) rawMode);
             }
             if (root.has("preLaunchCleanupScope")) {
                 Object rawScope = root.get("preLaunchCleanupScope");
@@ -458,6 +655,22 @@ public final class PrefsManager {
                 snapshot.preLaunchCleanupWaitSeconds = BackgroundCleanupPolicy.normalizeWaitSeconds(
                         requireInt(root, "preLaunchCleanupWaitSeconds"));
             }
+            if (root.has("cleanupExcludedPackages")) {
+                JSONArray exclArr = root.getJSONArray("cleanupExcludedPackages");
+                for (int i = 0; i < exclArr.length(); i++) {
+                    Object entry = exclArr.get(i);
+                    if (!(entry instanceof String)) {
+                        return new BackupParseResult(false, null, "欄位 cleanupExcludedPackages 包含非字串項目");
+                    }
+                    String pkg = ((String) entry).trim();
+                    if (CleanupCapabilityEvaluator.isValidPackageName(pkg)) {
+                        snapshot.cleanupExcludedPackages.add(pkg);
+                    }
+                }
+            }
+            // Security invariant: high-side-effect force-stop NEVER auto-enables from JSON import
+            snapshot.shizukuForceStopEnabled = false;
+
             if (root.has("autoRetryFailedLaunch")) {
                 snapshot.autoRetryFailedLaunch = requireBoolean(root, "autoRetryFailedLaunch");
             }
@@ -541,11 +754,14 @@ public final class PrefsManager {
 
     public static String exportBackupJson(Context context) throws JSONException {
         BackupSnapshot snapshot = new BackupSnapshot();
+        snapshot.themeMode = getThemeMode(context);
         snapshot.autoStartEnabled = isAutoStartEnabled(context);
         snapshot.returnHomeEnabled = isReturnHomeEnabled(context);
         snapshot.preLaunchCleanupEnabled = isPreLaunchCleanupEnabled(context);
+        snapshot.preLaunchCleanupMode = getPreLaunchCleanupMode(context);
         snapshot.preLaunchCleanupScope = getPreLaunchCleanupScope(context);
         snapshot.preLaunchCleanupWaitSeconds = getPreLaunchCleanupWaitSeconds(context);
+        snapshot.cleanupExcludedPackages = getCleanupExcludedPackages(context);
         snapshot.autoRetryFailedLaunch = isAutoRetryFailedLaunchEnabled(context);
         snapshot.launchQueue = getLaunchQueue(context);
 
@@ -589,13 +805,20 @@ public final class PrefsManager {
         BackupSnapshot s = parsed.snapshot;
         // Validation passed completely; apply all settings atomically
         SharedPreferences.Editor editor = getPrefs(context).edit();
+        editor.putString(KEY_THEME_MODE, normalizeThemeMode(s.themeMode));
         editor.putBoolean(KEY_AUTO_START_ENABLED, s.autoStartEnabled);
         editor.putBoolean(KEY_RETURN_HOME_ENABLED, s.returnHomeEnabled);
         editor.putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, s.preLaunchCleanupEnabled);
+        editor.putString(KEY_PRE_LAUNCH_CLEANUP_MODE, CleanupMode.normalize(s.preLaunchCleanupMode));
         editor.putString(KEY_PRE_LAUNCH_CLEANUP_SCOPE,
                 BackgroundCleanupPolicy.normalizeScope(s.preLaunchCleanupScope));
         editor.putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC,
                 BackgroundCleanupPolicy.normalizeWaitSeconds(s.preLaunchCleanupWaitSeconds));
+        editor.putString(KEY_CLEANUP_EXCLUDED_PACKAGES,
+                writeStringSetJson(s.cleanupExcludedPackages).toString());
+        // Always require fresh local confirmation for high-side-effect force-stop
+        editor.putBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, false);
+        editor.putString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, "[]");
         editor.putBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, s.autoRetryFailedLaunch);
 
         if (s.hasLaunchQueue) {

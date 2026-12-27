@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="20dp">
+
+        <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp" />
+
+        <TextView
+            android:id="@+id/tvSheetTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="編輯啟動項目"
+            android:textAppearance="@style/TextAppearance.Fyt.SectionTitle" />
+
+        <TextView
+            android:id="@+id/tvSheetSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="com.example.app"
+            android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+
+        <!-- Primary Action to change App / edit volume / media / playlist -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnChangeTarget"
+            style="@style/Widget.Fyt.Button.Tonal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="更換應用程式" />
+
+        <!-- Delay Stepper & Direct Numeric Input -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="啟動前延遲（秒，0 ~ 300）"
+            android:textAppearance="@style/TextAppearance.Fyt.Body"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDelayMinus"
+                style="@style/Widget.Fyt.Button.Outlined"
+                android:layout_width="56dp"
+                android:layout_height="wrap_content"
+                android:contentDescription="減少 1 秒"
+                android:padding="0dp"
+                android:text="−"
+                android:textSize="20sp" />
+
+            <EditText
+                android:id="@+id/etDelaySeconds"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="12dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_tonal"
+                android:gravity="center"
+                android:importantForAutofill="no"
+                android:inputType="number"
+                android:maxLength="3"
+                android:text="5"
+                android:textColor="@color/md_on_surface"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDelayPlus"
+                style="@style/Widget.Fyt.Button.Outlined"
+                android:layout_width="56dp"
+                android:layout_height="wrap_content"
+                android:contentDescription="增加 1 秒"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <!-- Accessible Non-Drag Ordering Buttons -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="排序位置"
+            android:textAppearance="@style/TextAppearance.Fyt.Body"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMoveUp"
+                style="@style/Widget.Fyt.Button.Outlined"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="往上移" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMoveDown"
+                style="@style/Widget.Fyt.Button.Outlined"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="往下移" />
+        </LinearLayout>
+
+        <!-- Opt-in Recreate Task Strategy (visible only for TYPE_APP) -->
+        <LinearLayout
+            android:id="@+id/layoutRecreateTaskRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_pill_tonal"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="以重建任務模式啟動"
+                    android:textAppearance="@style/TextAppearance.Fyt.Body"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="使用 NEW_TASK + CLEAR_TASK，僅套用至此 App（如休眠喚醒後偶發未顯示的 Google 相簿）；不等於強制停止。"
+                    android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+            </LinearLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchRecreateTask"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- Bottom Action Bar: Delete & Save -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeleteItem"
+                style="@style/Widget.Fyt.Button.Destructive"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="移除"
+                app:icon="@drawable/ic_delete"
+                app:iconGravity="textStart" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveItem"
+                style="@style/Widget.Fyt.Button.Filled"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="儲存變更" />
+        </LinearLayout>
+    </LinearLayout>
+
+</androidx.core.widget.NestedScrollView>

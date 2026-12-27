@@ -138,4 +138,30 @@ public class PrefsManagerBackupTest {
                 "{\"backupFormatVersion\": 2, \"wifiSsidList\": [12345]}");
         assertFalse(wrongWifi.success);
     }
+
+    @Test
+    public void v3BackupPreservesThemeModeAndExclusionsAndBlocksForceStopEscalation() throws Exception {
+        String hostileOrV3Json = "{\n"
+                + "  \"backupFormatVersion\": 3,\n"
+                + "  \"themeMode\": \"dark\",\n"
+                + "  \"preLaunchCleanupEnabled\": true,\n"
+                + "  \"preLaunchCleanupMode\": \"recents_a11y\",\n"
+                + "  \"preLaunchCleanupScope\": \"queue_only\",\n"
+                + "  \"preLaunchCleanupWaitSeconds\": 3,\n"
+                + "  \"cleanupExcludedPackages\": [\"com.waze\", \"invalid;shell\"],\n"
+                + "  \"shizukuForceStopEnabled\": true,\n"
+                + "  \"launchQueue\": []\n"
+                + "}";
+
+        PrefsManager.BackupParseResult parsed = PrefsManager.parseAndValidateBackupJson(hostileOrV3Json);
+        assertTrue(parsed.success);
+        assertNotNull(parsed.snapshot);
+        assertEquals(PrefsManager.THEME_DARK, parsed.snapshot.themeMode);
+        assertEquals(CleanupMode.RECENTS_A11Y, parsed.snapshot.preLaunchCleanupMode);
+        assertEquals(3, parsed.snapshot.preLaunchCleanupWaitSeconds);
+        assertTrue(parsed.snapshot.cleanupExcludedPackages.contains("com.waze"));
+        assertFalse(parsed.snapshot.cleanupExcludedPackages.contains("invalid;shell"));
+        // High-side-effect force-stop MUST NEVER auto-enable via JSON import
+        assertFalse(parsed.snapshot.shizukuForceStopEnabled);
+    }
 }

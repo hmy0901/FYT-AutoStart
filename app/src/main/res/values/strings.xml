@@ -1,34 +1,58 @@
 <resources>
-    <string name="app_name">FYT 開機序列啟動</string>
-    <string name="subtitle_fyt">方易通 L6315 / UIS7862 專用延遲啟動與防殺保活</string>
+    <string name="app_name">FYT AutoStart</string>
+    <string name="subtitle_fyt">車機開機序列啟動・網路藍牙守護</string>
     <string name="gemini_shortcut_label">啟動 Gemini 語音</string>
-    <string name="tab_launcher">開機序列啟動</string>
-    <string name="tab_network_tools">網路 / 語音與更新</string>
+
+    <!-- 3 Destinations -->
+    <string name="nav_launch_manager">啟動管理</string>
+    <string name="nav_network_voice">網路與語音</string>
+    <string name="nav_settings">設定</string>
+
+    <!-- Legacy keys kept for reference -->
+    <string name="tab_launcher">啟動管理</string>
+    <string name="tab_network_tools">網路與語音</string>
+
+    <!-- Launch Manager -->
     <string name="auto_start_switch">開機自動執行序列</string>
     <string name="return_home_switch">啟動完畢後自動返回車機桌面</string>
-    <string name="btn_add_app">＋ 加入 APP</string>
-    <string name="btn_add_control">＋ 加入控制動作</string>
-    <string name="btn_test_launch">▶ 立即測試序列啟動</string>
+    <string name="btn_add_app">加入應用程式</string>
+    <string name="btn_add_control">加入控制動作</string>
+    <string name="btn_add_item">新增</string>
+    <string name="btn_test_launch">執行啟動測試</string>
+    <string name="btn_cancel_sequence">取消執行</string>
     <string name="btn_cancel_countdown">取消自動啟動</string>
-    <string name="empty_queue_hint">尚未加入任何項目\n請點擊「＋ 加入 APP」或「＋ 加入控制動作」建立啟動序列</string>
-    <string name="perm_overlay_title">懸浮窗權限（背景拉起必備）</string>
-    <string name="perm_battery_title">忽略電池最佳化（防殺白名單）</string>
-    <string name="perm_usage_title">使用情況存取權限（選用：確認 App 前景與自動重試判定）</string>
-    <string name="perm_granted">✓ 已授權</string>
-    <string name="perm_missing">✗ 未授權（點擊開啟）</string>
-    <string name="perm_optional_missing">未授權（選用，點擊設定）</string>
+    <string name="empty_queue_hint">尚未加入任何啟動項目\n點擊上方「新增」加入應用程式、媒體音量或播放控制</string>
+
+    <!-- Permissions -->
+    <string name="perm_overlay_title">懸浮窗權限</string>
+    <string name="perm_battery_title">忽略電池最佳化</string>
+    <string name="perm_usage_title">使用情況存取權限（選用）</string>
+    <string name="perm_granted">已授權</string>
+    <string name="perm_missing">未授權</string>
+    <string name="perm_optional_missing">未授權（選用）</string>
+
+    <!-- Cleanup -->
     <string name="cleanup_switch_title">啟動前清除後台</string>
-    <string name="cleanup_switch_desc">啟動序列前執行一次背景程序清理（不清除資料/快取，自動排除系統與車機關鍵服務；Android 10 一般權限無法強制停止他廠前景服務）</string>
-    <string name="cleanup_scope_label">清理範圍：</string>
-    <string name="cleanup_scope_all">全部一般背景 App（預設，排除系統與車機服務）</string>
+    <string name="cleanup_switch_desc">啟動序列前依裝置支援方式執行一次安全清理，自動保護系統與車機關鍵服務，不清除資料與快取。</string>
+    <string name="cleanup_scope_label">清理範圍</string>
+    <string name="cleanup_scope_all">全部一般背景 App（排除受保護項目）</string>
     <string name="cleanup_scope_queue">僅清理啟動清單中的 App</string>
-    <string name="cleanup_wait_label">清理後等待時間：</string>
+    <string name="cleanup_wait_label">清理後等待時間</string>
     <string name="auto_retry_switch_title">啟動失敗自動重試（最多 1 次）</string>
-    <string name="auto_retry_switch_desc">僅在偵測到明確失敗訊號時重試 1 次；未授權「使用情況存取」時僅記錄 Intent 已送出，不會盲目重試</string>
-    <string name="btn_view_diagnostics">檢視最近啟動診斷紀錄</string>
+    <string name="auto_retry_switch_desc">僅在偵測到明確失敗訊號時重試 1 次；未授權使用情況存取時僅記錄 Intent 已送出，不會盲目重試。</string>
+    <string name="btn_view_diagnostics">查看啟動診斷</string>
     <string name="ota_beta_switch_title">接收 Beta 測試版更新 (Prerelease)</string>
+
+    <!-- Notifications & Accessibility -->
     <string name="notif_channel_name">開機序列啟動保活服務</string>
     <string name="notif_channel_desc">用於在背景依序延遲啟動應用程式並維持服務存活</string>
     <string name="accessibility_assist_label">FYT 語音助理浮層觸發</string>
     <string name="accessibility_assist_desc">僅用於模擬系統級 OK Google / 數位助理指令（GLOBAL_ACTION_ASSIST）彈出語音收音浮層，不讀取任何螢幕內容或鍵盤輸入。</string>
+    <string name="accessibility_recents_cleanup_label">FYT 最近任務清理輔助（選用）</string>
+    <string name="accessibility_recents_cleanup_desc">僅在您主動啟用「最近使用任務清理」且執行短暫清理工作（最多 10 秒）時，辨識系統最近任務畫面中的一般 App 卡片並逐項移除；不讀取私人 App 內容、鍵盤、通知或帳密，隨時可於此關閉撤銷。</string>
+
+    <!-- Content Descriptions for Accessibility / TalkBack -->
+    <string name="cd_drag_handle">長按拖曳調整順序</string>
+    <string name="cd_edit_item">編輯此啟動項目</string>
+    <string name="cd_open_settings">前往設定</string>
 </resources>

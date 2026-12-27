@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.ViewHolder> {
@@ -36,11 +37,16 @@ public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.View
         void onAppSelected(AppEntry entry);
     }
 
+    public interface OnFilterCountChangedListener {
+        void onFilterCountChanged(int count);
+    }
+
     private final Context context;
     private final List<AppEntry> allApps;
     private final List<AppEntry> filteredApps = new ArrayList<>();
     private final Set<String> addedPackages;
     private final OnAppSelectedListener listener;
+    private OnFilterCountChangedListener countListener;
 
     private String currentQuery = "";
     private boolean showSystemApps = false;
@@ -54,8 +60,15 @@ public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.View
         applyFilter();
     }
 
+    public void setOnFilterCountChangedListener(OnFilterCountChangedListener countListener) {
+        this.countListener = countListener;
+        if (countListener != null) {
+            countListener.onFilterCountChanged(filteredApps.size());
+        }
+    }
+
     public void setFilter(String query, boolean showSystem) {
-        this.currentQuery = query == null ? "" : query.trim().toLowerCase();
+        this.currentQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         this.showSystemApps = showSystem;
         applyFilter();
     }
@@ -67,8 +80,8 @@ public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.View
                 continue;
             }
             if (!currentQuery.isEmpty()) {
-                boolean matchName = entry.appName.toLowerCase().contains(currentQuery);
-                boolean matchPkg = entry.packageName.toLowerCase().contains(currentQuery);
+                boolean matchName = entry.appName.toLowerCase(Locale.ROOT).contains(currentQuery);
+                boolean matchPkg = entry.packageName.toLowerCase(Locale.ROOT).contains(currentQuery);
                 if (!matchName && !matchPkg) {
                     continue;
                 }
@@ -76,6 +89,9 @@ public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.View
             filteredApps.add(entry);
         }
         notifyDataSetChanged();
+        if (countListener != null) {
+            countListener.onFilterCountChanged(filteredApps.size());
+        }
     }
 
     @NonNull
@@ -94,17 +110,20 @@ public class AppPickerAdapter extends RecyclerView.Adapter<AppPickerAdapter.View
 
         boolean alreadyAdded = addedPackages.contains(entry.packageName);
         if (alreadyAdded) {
-            holder.tvAdded.setText("✓ 已加入");
-            holder.tvAdded.setTextColor(ContextCompat.getColor(context, R.color.accent_green));
+            holder.tvAdded.setText("已加入");
+            holder.tvAdded.setTextColor(ContextCompat.getColor(context, R.color.status_success));
         } else {
-            holder.tvAdded.setText("＋ 加入");
-            holder.tvAdded.setTextColor(ContextCompat.getColor(context, R.color.accent_blue));
+            holder.tvAdded.setText("加入");
+            holder.tvAdded.setTextColor(ContextCompat.getColor(context, R.color.md_primary));
         }
 
         holder.itemView.setOnClickListener(v -> {
             if (!addedPackages.contains(entry.packageName)) {
                 addedPackages.add(entry.packageName);
-                notifyItemChanged(holder.getBindingAdapterPosition());
+                int pos = holder.getBindingAdapterPosition();
+                if (pos != RecyclerView.NO_POSITION) {
+                    notifyItemChanged(pos);
+                }
                 listener.onAppSelected(entry);
             }
         });

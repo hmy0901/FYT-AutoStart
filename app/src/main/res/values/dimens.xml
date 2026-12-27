@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4dp Design Grid Tokens (Compact / Phone) -->
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">20dp</dimen>
+    <dimen name="space_xxl">24dp</dimen>
+
+    <dimen name="screen_padding">16dp</dimen>
+    <dimen name="card_padding">16dp</dimen>
+    <dimen name="card_radius">18dp</dimen>
+    <dimen name="card_radius_inner">12dp</dimen>
+    <dimen name="button_radius">14dp</dimen>
+    <dimen name="button_min_height">48dp</dimen>
+    <dimen name="touch_target_min">48dp</dimen>
+    <dimen name="item_icon_size">40dp</dimen>
+
+    <!-- Typography Scale (Phone) -->
+    <dimen name="text_page_title">24sp</dimen>
+    <dimen name="text_section_title">18sp</dimen>
+    <dimen name="text_card_title">16sp</dimen>
+    <dimen name="text_item_title">16sp</dimen>
+    <dimen name="text_body">14sp</dimen>
+    <dimen name="text_caption">13sp</dimen>
+</resources>

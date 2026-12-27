@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Expressive × Android Automotive Dark Palette (all pairs verified >= 7.5:1) -->
+    <color name="md_surface">#101218</color>
+    <color name="md_surface_container">#1C2029</color>
+    <color name="md_surface_container_high">#262C38</color>
+    <color name="md_primary">#B8CBFF</color>
+    <color name="md_on_primary">#102A5D</color>
+    <color name="md_primary_container">#2C416D</color>
+    <color name="md_on_primary_container">#E0E8FF</color>
+    <color name="md_on_surface">#E3E7F0</color>
+    <color name="md_on_surface_variant">#B6C0D0</color>
+    <color name="md_outline">#495365</color>
+    <color name="md_outline_variant">#31394A</color>
+
+    <!-- Semantic Status Tokens -->
+    <color name="status_success">#8DD8AE</color>
+    <color name="status_success_container">#173326</color>
+    <color name="status_warning">#FFD19A</color>
+    <color name="status_warning_container">#3B2810</color>
+    <color name="status_error">#FFB4AB</color>
+    <color name="status_error_container">#451C1B</color>
+</resources>

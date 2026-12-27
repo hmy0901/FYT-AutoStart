@@ -1,105 +1,162 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootMainContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_dark"
-    android:orientation="vertical">
+    android:background="@color/md_surface"
+    android:orientation="horizontal">
 
-    <!-- Top Header -->
+    <!-- Wide / Car / Tablet Navigation Rail (visible only when screenWidthDp >= 600) -->
+    <com.google.android.material.navigationrail.NavigationRailView
+        android:id="@+id/navigationRail"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:background="@color/md_surface_container"
+        android:visibility="gone"
+        app:itemActiveIndicatorStyle="@style/Widget.Material3.NavigationRailView.ActiveIndicator"
+        app:itemIconTint="@color/md_on_surface"
+        app:itemTextColor="@color/md_on_surface"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/menu_main_nav"
+        app:menuGravity="top" />
+
+    <!-- Subtle Vertical Divider for Rail -->
+    <View
+        android:id="@+id/railDivider"
+        android:layout_width="1dp"
+        android:layout_height="match_parent"
+        android:background="@color/md_outline_variant"
+        android:visibility="gone" />
+
+    <!-- Main Right / Full Content Column -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="8dp">
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
+        <!-- Compact Top App Bar -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/topAppBar"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:background="@color/md_surface"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/screen_padding"
+            android:paddingVertical="8dp">
 
             <TextView
-                android:id="@+id/tvAppTitle"
-                android:layout_width="wrap_content"
+                android:id="@+id/tvTopBarTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/app_name"
-                android:textColor="@color/text_primary"
-                android:textSize="19sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Fyt.PageTitle" />
 
+            <!-- Wide-mode compact header status & primary test action -->
             <TextView
-                android:id="@+id/tvAppSubtitle"
+                android:id="@+id/tvTopStatusPill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/subtitle_fyt"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_pill_tonal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="自動啟動已就緒"
+                android:textColor="@color/status_success"
+                android:textSize="@dimen/text_caption"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTopRunTest"
+                style="@style/Widget.Fyt.Button.Filled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/btn_test_launch"
+                android:visibility="gone"
+                app:icon="@drawable/ic_play_arrow"
+                app:iconGravity="textStart" />
+
+            <!-- Compact-mode quick Settings shortcut -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTopQuickSettings"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/cd_open_settings"
+                app:icon="@drawable/ic_nav_settings"
+                app:iconTint="@color/md_on_surface_variant" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnTestLaunch"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:backgroundTint="@color/accent_green"
-            android:text="@string/btn_test_launch"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- 3-Second Auto-Start Countdown Banner -->
-    <LinearLayout
-        android:id="@+id/layoutCountdownBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginBottom="8dp"
-        android:background="@color/accent_blue"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="8dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvCountdownText"
-            android:layout_width="0dp"
+        <!-- 3-Second Auto-Start Countdown Banner -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/layoutCountdownBanner"
+            style="@style/Widget.Fyt.Card.Hero"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="3 秒後自動執行啟動序列..."
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:layout_marginHorizontal="@dimen/screen_padding"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
 
-        <Button
-            android:id="@+id/btnCancelCountdown"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:backgroundTint="@color/accent_red"
-            android:text="@string/btn_cancel_countdown"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/tvCountdownText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="3 秒後自動執行啟動序列..."
+                    android:textColor="@color/md_on_primary_container"
+                    android:textSize="@dimen/text_item_title"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelCountdown"
+                    style="@style/Widget.Fyt.Button.Destructive"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/btn_cancel_countdown" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Destination Fragment Container -->
+        <FrameLayout
+            android:id="@+id/fragmentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Subtle Top Divider for Bottom Navigation -->
+        <View
+            android:id="@+id/bottomNavDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_outline_variant" />
+
+        <!-- Compact / Phone Bottom Navigation Bar (visible only when screenWidthDp < 600) -->
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/bottomNavigation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_surface_container"
+            app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
+            app:itemIconTint="@color/md_on_surface"
+            app:itemTextColor="@color/md_on_surface"
+            app:labelVisibilityMode="labeled"
+            app:menu="@menu/menu_main_nav" />
     </LinearLayout>
-
-    <!-- TabLayout -->
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tabLayout"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:background="@color/card_dark"
-        app:tabIndicatorColor="@color/accent_blue"
-        app:tabIndicatorHeight="3dp"
-        app:tabSelectedTextColor="@color/text_primary"
-        app:tabTextColor="@color/text_secondary" />
-
-    <!-- ViewPager2 -->
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/viewPager"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
 
 </LinearLayout>

@@ -19,6 +19,12 @@ public final class LaunchSequenceCoordinator {
      * or LOCKED_BOOT_COMPLETED + BOOT_COMPLETED) are deduplicated into a single launch cycle.
      */
     public static final long AUTO_DEDUP_WINDOW_MS = 60_000L;
+    /**
+     * Minimum gap after a completed cold boot before a distinct QUICKBOOT_POWERON wake broadcast
+     * is accepted as a real ACC sleep/wake cycle (avoids swallowing fast ignition tests while still
+     * deduplicating simultaneous cold-boot broadcasts).
+     */
+    public static final long QUICKBOOT_AFTER_FINISH_MIN_GAP_MS = 15_000L;
 
     public static final long CLEANUP_HARD_TIMEOUT_MS = 10_000L;
     public static final long VERIFY_WINDOW_MS = 2_500L;
@@ -64,7 +70,11 @@ public final class LaunchSequenceCoordinator {
 
         if (lastAutoTriggerElapsedMs >= 0L) {
             long elapsedSinceLastAuto = nowElapsedMs - lastAutoTriggerElapsedMs;
-            if (elapsedSinceLastAuto >= 0L && elapsedSinceLastAuto < AUTO_DEDUP_WINDOW_MS) {
+            boolean isDistinctQuickbootWake = SOURCE_WAKE_QUICKBOOT.equals(source)
+                    && !SOURCE_WAKE_QUICKBOOT.equals(lastAutoTriggerSource)
+                    && elapsedSinceLastAuto >= QUICKBOOT_AFTER_FINISH_MIN_GAP_MS;
+            if (!isDistinctQuickbootWake && elapsedSinceLastAuto >= 0L
+                    && elapsedSinceLastAuto < AUTO_DEDUP_WINDOW_MS) {
                 return new TriggerDecision(false, generation,
                         "dedup_recent_auto_cycle:" + lastAutoTriggerSource + ":" + elapsedSinceLastAuto + "ms");
             }

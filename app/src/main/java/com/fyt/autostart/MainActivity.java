@@ -5,60 +5,141 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
-import androidx.viewpager2.adapter.FragmentStateAdapter;
-import androidx.viewpager2.widget.ViewPager2;
+import androidx.fragment.app.FragmentManager;
+import androidx.fragment.app.FragmentTransaction;
 
-import com.google.android.material.tabs.TabLayout;
-import com.google.android.material.tabs.TabLayoutMediator;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.navigationrail.NavigationRailView;
 
 import java.util.List;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements SequentialLaunchService.ServiceStateListener {
+
+    public static final int DEST_LAUNCH = 0;
+    public static final int DEST_NETWORK_VOICE = 1;
+    public static final int DEST_SETTINGS = 2;
+
+    private static final String TAG_LAUNCH = "dest_launch";
+    private static final String TAG_NETWORK = "dest_network";
+    private static final String TAG_SETTINGS = "dest_settings";
+    private static final String STATE_SELECTED_DEST = "selected_dest";
 
     private static boolean hasAutoTriggeredThisSession = false;
 
-    private LinearLayout layoutCountdownBanner;
+    private LinearLayout rootMainContainer;
+    private NavigationRailView navigationRail;
+    private View railDivider;
+    private BottomNavigationView bottomNavigation;
+    private View bottomNavDivider;
+    private TextView tvTopBarTitle;
+    private TextView tvTopStatusPill;
+    private MaterialButton btnTopRunTest;
+    private MaterialButton btnTopQuickSettings;
+    private MaterialCardView layoutCountdownBanner;
     private TextView tvCountdownText;
-    private TabLayout tabLayout;
-    private ViewPager2 viewPager;
 
-    private LauncherTabFragment launcherTabFragment;
-    private NetworkToolsTabFragment networkToolsTabFragment;
+    private LaunchManagerFragment launchFragment;
+    private NetworkVoiceFragment networkVoiceFragment;
+    private SettingsFragment settingsFragment;
+
+    private int currentDestination = DEST_LAUNCH;
+    private boolean syncingNavSelection = false;
     private CountDownTimer autoLaunchTimer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        FytAutoStartApp.applySavedThemeMode(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        rootMainContainer = findViewById(R.id.rootMainContainer);
+        navigationRail = findViewById(R.id.navigationRail);
+        railDivider = findViewById(R.id.railDivider);
+        bottomNavigation = findViewById(R.id.bottomNavigation);
+        bottomNavDivider = findViewById(R.id.bottomNavDivider);
+        tvTopBarTitle = findViewById(R.id.tvTopBarTitle);
+        tvTopStatusPill = findViewById(R.id.tvTopStatusPill);
+        btnTopRunTest = findViewById(R.id.btnTopRunTest);
+        btnTopQuickSettings = findViewById(R.id.btnTopQuickSettings);
         layoutCountdownBanner = findViewById(R.id.layoutCountdownBanner);
         tvCountdownText = findViewById(R.id.tvCountdownText);
-        tabLayout = findViewById(R.id.tabLayout);
-        viewPager = findViewById(R.id.viewPager);
 
-        setupViewPager();
-        setupHeaderListeners();
+        setupWindowInsets();
+        applyResponsiveChrome(getResources().getConfiguration());
+        setupFragments(savedInstanceState);
+        setupNavigation();
+        setupHeaderActions();
+        setupBackNavigation();
+        refreshTopBarState();
+
+        // Handle debug-only navigation shortcut for automated visual QA screenshots
+        if (BuildConfig.DEBUG && getIntent() != null) {
+            handleDebugQaIntent(getIntent());
+        }
 
         // Only auto-trigger on fresh launch (savedInstanceState == null) and once per process session
-        if (savedInstanceState == null && !hasAutoTriggeredThisSession) {
+        boolean skipAutoForDebugQa = BuildConfig.DEBUG
+                && getIntent() != null
+                && getIntent().getBooleanExtra("debug_skip_auto_countdown", false);
+        if (savedInstanceState == null && !hasAutoTriggeredThisSession && !skipAutoForDebugQa) {
             maybeStartAutoLaunchCountdown();
         }
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (BuildConfig.DEBUG && intent != null) {
+            handleDebugQaIntent(intent);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        SequentialLaunchService.addStateListener(this);
+        refreshTopBarState();
+    }
+
+    @Override
+    protected void onStop() {
+        SequentialLaunchService.removeStateListener(this);
+        super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_SELECTED_DEST, currentDestination);
+    }
+
+    @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (launcherTabFragment != null) {
-            launcherTabFragment.rebindOrientationLayout();
+        applyResponsiveChrome(newConfig);
+        if (launchFragment != null) {
+            launchFragment.applyResponsiveLayout(newConfig);
+        }
+        if (networkVoiceFragment != null) {
+            networkVoiceFragment.applyResponsiveLayout(newConfig);
+        }
+        if (settingsFragment != null) {
+            settingsFragment.applyResponsiveLayout(newConfig);
         }
     }
 
@@ -68,50 +149,224 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private void setupViewPager() {
-        launcherTabFragment = new LauncherTabFragment();
-        networkToolsTabFragment = new NetworkToolsTabFragment();
-
-        viewPager.setOffscreenPageLimit(2);
-        viewPager.setAdapter(new FragmentStateAdapter(this) {
-            @NonNull
-            @Override
-            public Fragment createFragment(int position) {
-                return position == 0 ? launcherTabFragment : networkToolsTabFragment;
-            }
-
-            @Override
-            public int getItemCount() {
-                return 2;
-            }
-        });
-
-        new TabLayoutMediator(tabLayout, viewPager, (tab, position) -> {
-            if (position == 0) {
-                tab.setText(R.string.tab_launcher);
-            } else {
-                tab.setText(R.string.tab_network_tools);
-            }
-        }).attach();
+    @Override
+    public void onServiceStateChanged() {
+        refreshTopBarState();
+        if (launchFragment != null) {
+            launchFragment.refreshDynamicState();
+        }
     }
 
-    private void setupHeaderListeners() {
-        findViewById(R.id.btnTestLaunch).setOnClickListener(v -> {
+    private void setupWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootMainContainer, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return windowInsets;
+        });
+    }
+
+    private void setupFragments(Bundle savedInstanceState) {
+        FragmentManager fm = getSupportFragmentManager();
+        launchFragment = (LaunchManagerFragment) fm.findFragmentByTag(TAG_LAUNCH);
+        networkVoiceFragment = (NetworkVoiceFragment) fm.findFragmentByTag(TAG_NETWORK);
+        settingsFragment = (SettingsFragment) fm.findFragmentByTag(TAG_SETTINGS);
+
+        if (savedInstanceState != null) {
+            currentDestination = savedInstanceState.getInt(STATE_SELECTED_DEST, DEST_LAUNCH);
+        }
+
+        FragmentTransaction tx = fm.beginTransaction();
+        if (launchFragment == null) {
+            launchFragment = new LaunchManagerFragment();
+            tx.add(R.id.fragmentContainer, launchFragment, TAG_LAUNCH);
+        }
+        if (networkVoiceFragment == null) {
+            networkVoiceFragment = new NetworkVoiceFragment();
+            tx.add(R.id.fragmentContainer, networkVoiceFragment, TAG_NETWORK);
+        }
+        if (settingsFragment == null) {
+            settingsFragment = new SettingsFragment();
+            tx.add(R.id.fragmentContainer, settingsFragment, TAG_SETTINGS);
+        }
+        tx.commitNow();
+        selectDestination(currentDestination);
+    }
+
+    private void setupNavigation() {
+        bottomNavigation.setOnItemSelectedListener(item -> {
+            if (syncingNavSelection) return true;
             cancelAutoLaunchCountdown();
-            List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
-            if (queue.isEmpty()) {
-                Toast.makeText(this, "請先加入至少一個項目", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            triggerSequentialService(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
-            Toast.makeText(this, "已開始執行序列啟動測試", Toast.LENGTH_SHORT).show();
+            return selectDestinationByMenuId(item.getItemId());
         });
 
-        Button btnCancelCountdown = findViewById(R.id.btnCancelCountdown);
-        btnCancelCountdown.setOnClickListener(v -> {
+        navigationRail.setOnItemSelectedListener(item -> {
+            if (syncingNavSelection) return true;
+            cancelAutoLaunchCountdown();
+            return selectDestinationByMenuId(item.getItemId());
+        });
+    }
+
+    private boolean selectDestinationByMenuId(int menuId) {
+        if (menuId == R.id.nav_launch) {
+            selectDestination(DEST_LAUNCH);
+            return true;
+        }
+        if (menuId == R.id.nav_network_voice) {
+            selectDestination(DEST_NETWORK_VOICE);
+            return true;
+        }
+        if (menuId == R.id.nav_settings) {
+            selectDestination(DEST_SETTINGS);
+            return true;
+        }
+        return false;
+    }
+
+    public void selectDestination(int dest) {
+        currentDestination = dest;
+        FragmentManager fm = getSupportFragmentManager();
+        FragmentTransaction tx = fm.beginTransaction();
+        if (launchFragment != null) {
+            if (dest == DEST_LAUNCH) tx.show(launchFragment); else tx.hide(launchFragment);
+        }
+        if (networkVoiceFragment != null) {
+            if (dest == DEST_NETWORK_VOICE) tx.show(networkVoiceFragment); else tx.hide(networkVoiceFragment);
+        }
+        if (settingsFragment != null) {
+            if (dest == DEST_SETTINGS) tx.show(settingsFragment); else tx.hide(settingsFragment);
+        }
+        tx.commit();
+
+        int menuId = dest == DEST_NETWORK_VOICE ? R.id.nav_network_voice
+                : (dest == DEST_SETTINGS ? R.id.nav_settings : R.id.nav_launch);
+        syncingNavSelection = true;
+        bottomNavigation.setSelectedItemId(menuId);
+        navigationRail.setSelectedItemId(menuId);
+        syncingNavSelection = false;
+
+        if (dest == DEST_LAUNCH) {
+            tvTopBarTitle.setText(R.string.app_name);
+        } else if (dest == DEST_NETWORK_VOICE) {
+            tvTopBarTitle.setText(R.string.nav_network_voice);
+        } else {
+            tvTopBarTitle.setText(R.string.nav_settings);
+        }
+        refreshTopBarState();
+    }
+
+    private void setupHeaderActions() {
+        btnTopRunTest.setOnClickListener(v -> {
+            if (SequentialLaunchService.isSequenceRunning() || SequentialLaunchService.isCleanupRunning()) {
+                cancelRunningServiceWork();
+            } else {
+                triggerManualLaunchTest();
+            }
+        });
+
+        btnTopQuickSettings.setOnClickListener(v -> {
+            cancelAutoLaunchCountdown();
+            selectDestination(DEST_SETTINGS);
+        });
+
+        findViewById(R.id.btnCancelCountdown).setOnClickListener(v -> {
             cancelAutoLaunchCountdown();
             Toast.makeText(this, "已取消自動啟動", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    private void setupBackNavigation() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (currentDestination != DEST_LAUNCH) {
+                    selectDestination(DEST_LAUNCH);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+    }
+
+    /**
+     * Switches between BottomNavigationView (compact < 600dp) and NavigationRailView (>= 600dp).
+     * Uses real available screenWidthDp (not orientation alone) so 800x480 / 1024x600 / 1280x720
+     * car head units and tablets get a cohesive wide Automotive navigation rail without duplicate nav.
+     */
+    private void applyResponsiveChrome(Configuration config) {
+        boolean useRail = config.screenWidthDp >= 600;
+        navigationRail.setVisibility(useRail ? View.VISIBLE : View.GONE);
+        railDivider.setVisibility(useRail ? View.VISIBLE : View.GONE);
+        bottomNavigation.setVisibility(useRail ? View.GONE : View.VISIBLE);
+        bottomNavDivider.setVisibility(useRail ? View.GONE : View.VISIBLE);
+
+        tvTopStatusPill.setVisibility(useRail ? View.VISIBLE : View.GONE);
+        btnTopRunTest.setVisibility(useRail ? View.VISIBLE : View.GONE);
+        btnTopQuickSettings.setVisibility(useRail || currentDestination == DEST_SETTINGS
+                ? View.GONE : View.VISIBLE);
+
+        // Keep active indicator pill synced when chrome transitions between compact and wide
+        int menuId = currentDestination == DEST_NETWORK_VOICE ? R.id.nav_network_voice
+                : (currentDestination == DEST_SETTINGS ? R.id.nav_settings : R.id.nav_launch);
+        syncingNavSelection = true;
+        bottomNavigation.setSelectedItemId(menuId);
+        navigationRail.setSelectedItemId(menuId);
+        syncingNavSelection = false;
+    }
+
+    public void refreshTopBarState() {
+        if (tvTopStatusPill == null || btnTopRunTest == null) return;
+        boolean useRail = getResources().getConfiguration().screenWidthDp >= 600;
+        btnTopQuickSettings.setVisibility(useRail || currentDestination == DEST_SETTINGS
+                ? View.GONE : View.VISIBLE);
+
+        boolean running = SequentialLaunchService.isSequenceRunning()
+                || SequentialLaunchService.isCleanupRunning();
+        boolean autoEnabled = PrefsManager.isAutoStartEnabled(this);
+
+        if (running) {
+            tvTopStatusPill.setText("序列／清理執行中");
+            tvTopStatusPill.setTextColor(ContextCompat.getColor(this, R.color.md_primary));
+            btnTopRunTest.setText(R.string.btn_cancel_sequence);
+            btnTopRunTest.setIconResource(R.drawable.ic_stop);
+        } else if (autoEnabled) {
+            tvTopStatusPill.setText("自動啟動已就緒");
+            tvTopStatusPill.setTextColor(ContextCompat.getColor(this, R.color.status_success));
+            btnTopRunTest.setText(R.string.btn_test_launch);
+            btnTopRunTest.setIconResource(R.drawable.ic_play_arrow);
+        } else {
+            tvTopStatusPill.setText("自動啟動已停用");
+            tvTopStatusPill.setTextColor(ContextCompat.getColor(this, R.color.md_on_surface_variant));
+            btnTopRunTest.setText(R.string.btn_test_launch);
+            btnTopRunTest.setIconResource(R.drawable.ic_play_arrow);
+        }
+    }
+
+    public void triggerManualLaunchTest() {
+        cancelAutoLaunchCountdown();
+        List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
+        if (queue.isEmpty()) {
+            Toast.makeText(this, "請先加入至少一個啟動項目", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        triggerSequentialService(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
+        Toast.makeText(this, "已開始執行序列啟動測試", Toast.LENGTH_SHORT).show();
+    }
+
+    public void triggerManualCleanupTest() {
+        cancelAutoLaunchCountdown();
+        Intent serviceIntent = new Intent(this, SequentialLaunchService.class);
+        serviceIntent.setAction(SequentialLaunchService.ACTION_TEST_CLEANUP);
+        ContextCompat.startForegroundService(this, serviceIntent);
+        Toast.makeText(this, "已啟動背景清理測試", Toast.LENGTH_SHORT).show();
+    }
+
+    public void cancelRunningServiceWork() {
+        Intent cancelIntent = new Intent(this, SequentialLaunchService.class);
+        cancelIntent.setAction(SequentialLaunchService.ACTION_CANCEL_SEQUENCE);
+        ContextCompat.startForegroundService(this, cancelIntent);
+        Toast.makeText(this, "已送出取消指令", Toast.LENGTH_SHORT).show();
     }
 
     private void maybeStartAutoLaunchCountdown() {
@@ -153,12 +408,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public void reloadAllTabs() {
-        if (launcherTabFragment != null) {
-            launcherTabFragment.reloadFromPrefs();
+        if (launchFragment != null) {
+            launchFragment.reloadFromPrefs();
         }
-        if (networkToolsTabFragment != null) {
-            networkToolsTabFragment.reloadFromPrefs();
+        if (networkVoiceFragment != null) {
+            networkVoiceFragment.reloadFromPrefs();
         }
+        if (settingsFragment != null) {
+            settingsFragment.reloadFromPrefs();
+        }
+        refreshTopBarState();
     }
 
     private void triggerSequentialService(String source) {
@@ -166,5 +425,46 @@ public class MainActivity extends AppCompatActivity {
         serviceIntent.setAction(SequentialLaunchService.ACTION_START_SEQUENCE);
         serviceIntent.putExtra(SequentialLaunchService.EXTRA_TRIGGER_SOURCE, source);
         ContextCompat.startForegroundService(this, serviceIntent);
+    }
+
+    private void handleDebugQaIntent(Intent intent) {
+        int dest = intent.getIntExtra("debug_nav_tab", -1);
+        intent.removeExtra("debug_nav_tab");
+
+        String theme = intent.getStringExtra("debug_theme");
+        intent.removeExtra("debug_theme");
+        String sheet = intent.getStringExtra("debug_open_sheet");
+        intent.removeExtra("debug_open_sheet");
+
+        if (theme != null && !theme.isEmpty()) {
+            String normalized = PrefsManager.normalizeThemeMode(theme);
+            if (dest >= DEST_LAUNCH && dest <= DEST_SETTINGS) {
+                currentDestination = dest;
+            }
+            if (!normalized.equals(PrefsManager.getThemeMode(this))) {
+                PrefsManager.setThemeMode(this, normalized);
+                FytAutoStartApp.applySavedThemeMode(this);
+                return;
+            }
+        }
+        if (dest >= DEST_LAUNCH && dest <= DEST_SETTINGS) {
+            selectDestination(dest);
+        }
+        if (sheet != null && launchFragment != null) {
+            rootMainContainer.postDelayed(() -> {
+                if (isFinishing() || isDestroyed() || launchFragment == null || !launchFragment.isAdded()) {
+                    return;
+                }
+                if ("cleanup".equals(sheet)) {
+                    launchFragment.showCleanupDetailSheet();
+                } else if ("edit".equals(sheet)) {
+                    launchFragment.openEditSheetForFirstItem();
+                } else if ("picker".equals(sheet)) {
+                    launchFragment.openAppPickerForAdd();
+                } else if ("diagnostics".equals(sheet)) {
+                    launchFragment.showDiagnosticLogsDialog();
+                }
+            }, 350L);
+        }
     }
 }

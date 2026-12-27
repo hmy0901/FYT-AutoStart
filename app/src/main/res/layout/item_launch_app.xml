@@ -1,168 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Portrait layout: Row 1 controls + Row 2 app/action title & summary -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Fyt.Card.Tonal"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="8dp"
-    android:background="@color/card_dark"
-    android:orientation="vertical"
-    android:padding="10dp">
+    android:layout_marginBottom="10dp">
 
-    <!-- Row 1: Order + Icon + Delay Controls + Edit/Up/Down/Remove -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:minHeight="68dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="10dp">
 
-        <TextView
-            android:id="@+id/tvOrder"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:background="@color/card_elevated"
-            android:gravity="center"
-            android:text="1"
-            android:textColor="@color/accent_blue"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+        <!-- Accessible Drag Handle (48dp touch target) -->
+        <ImageView
+            android:id="@+id/ivDragHandle"
+            android:layout_width="40dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/cd_drag_handle"
+            android:padding="8dp"
+            android:src="@drawable/ic_drag_handle"
+            app:tint="@color/md_on_surface_variant" />
 
+        <!-- Real App / Action Icon -->
         <ImageView
             android:id="@+id/ivAppIcon"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginStart="6dp"
-            android:contentDescription="Item Icon" />
+            android:layout_width="@dimen/item_icon_size"
+            android:layout_height="@dimen/item_icon_size"
+            android:layout_marginStart="2dp"
+            android:contentDescription="@null" />
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <!-- Delay Controls -->
+        <!-- Title + Metadata Pills -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="4dp"
-            android:background="@color/card_elevated"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="2dp">
-
-            <Button
-                android:id="@+id/btnDelayMinus"
-                android:layout_width="26dp"
-                android:layout_height="28dp"
-                android:backgroundTint="@color/card_dark"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:padding="0dp"
-                android:text="-"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
             <TextView
-                android:id="@+id/tvDelaySeconds"
-                android:layout_width="40dp"
+                android:id="@+id/tvAppName"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="5 秒"
-                android:textColor="@color/accent_amber"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="應用程式名稱"
+                android:textAppearance="@style/TextAppearance.Fyt.ItemTitle" />
 
-            <Button
-                android:id="@+id/btnDelayPlus"
-                android:layout_width="26dp"
-                android:layout_height="28dp"
-                android:backgroundTint="@color/card_dark"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:padding="0dp"
-                android:text="+"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/tvMetaLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="啟動前 5 秒"
+                android:textAppearance="@style/TextAppearance.Fyt.Caption" />
         </LinearLayout>
 
-        <!-- Edit / Move Up / Down / Delete -->
-        <Button
+        <!-- Accessible Edit Button (>= 48dp touch target) -->
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEdit"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginEnd="3dp"
-            android:backgroundTint="@color/accent_blue"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:padding="0dp"
-            android:text="✎"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnMoveUp"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginEnd="3dp"
-            android:backgroundTint="@color/card_elevated"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:padding="0dp"
-            android:text="▲"
-            android:textColor="@color/text_primary"
-            android:textSize="10sp" />
-
-        <Button
-            android:id="@+id/btnMoveDown"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginEnd="3dp"
-            android:backgroundTint="@color/card_elevated"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:padding="0dp"
-            android:text="▼"
-            android:textColor="@color/text_primary"
-            android:textSize="10sp" />
-
-        <Button
-            android:id="@+id/btnRemove"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:backgroundTint="@color/accent_red"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:padding="0dp"
-            android:text="✕"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
+            style="@style/Widget.Fyt.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/cd_edit_item"
+            android:minWidth="64dp"
+            android:paddingHorizontal="12dp"
+            android:text="編輯" />
     </LinearLayout>
 
-    <!-- Row 2: App / Action Name & Package / Param Summary -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingTop="6dp">
-
-        <TextView
-            android:id="@+id/tvAppName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="App Name"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPackageName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="com.example.app"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-</LinearLayout>
+</com.google.android.material.card.MaterialCardView>

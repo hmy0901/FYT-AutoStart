@@ -146,4 +146,44 @@ public class BackgroundCleanupPolicyTest {
         assertEquals(BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, BackgroundCleanupPolicy.normalizeScope("unknown"));
         assertEquals(BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, BackgroundCleanupPolicy.normalizeScope("queue_only"));
     }
+
+    @Test
+    public void respectsUserExclusionsActiveForegroundAndDeviceAdminAndAdas() {
+        BackgroundCleanupPolicy.PackageDescriptor navApp =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.waze", false, false, false, true);
+        BackgroundCleanupPolicy.PackageDescriptor activeApp =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.spotify.music", false, false, false, true);
+        BackgroundCleanupPolicy.PackageDescriptor adminApp =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.corp.mdm", false, false, false, true);
+        BackgroundCleanupPolicy.PackageDescriptor adasApp =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.vendor.adas.dvr", false, false, false, true);
+
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_USER_EXCLUDED,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        navApp, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.emptySet(), HOMES, IME_A11Y,
+                        Collections.emptySet(), Collections.emptySet(),
+                        Collections.singleton("com.waze")).disposition);
+
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_ACTIVE_OR_FOREGROUND,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        activeApp, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.emptySet(), HOMES, IME_A11Y,
+                        Collections.emptySet(), Collections.singleton("com.spotify.music"),
+                        Collections.emptySet()).disposition);
+
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_DEVICE_ADMIN,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        adminApp, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.emptySet(), HOMES, IME_A11Y,
+                        Collections.singleton("com.corp.mdm"), Collections.emptySet(),
+                        Collections.emptySet()).disposition);
+
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_PROTECTED_CRITICAL,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        adasApp, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.emptySet(), HOMES, IME_A11Y,
+                        Collections.emptySet(), Collections.emptySet(),
+                        Collections.emptySet()).disposition);
+    }
 }

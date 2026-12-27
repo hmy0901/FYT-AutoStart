@@ -45,13 +45,20 @@ public class LaunchSequenceCoordinatorTest {
         assertTrue(boot.shouldStart);
         assertTrue(coordinator.finishSequence(boot.generation));
 
-        // Head unit wakes from sleep 5 minutes later
-        long wakeTime = 10_000L + 300_000L;
-        assertFalse(coordinator.shouldSuppressActivityAutoCountdown(wakeTime));
+        // Head unit wakes from sleep 20 seconds after cold boot finished -> distinct quickboot accepted
+        long quickWakeTime = 10_000L + 20_000L;
         LaunchSequenceCoordinator.TriggerDecision wake =
-                coordinator.requestStart(LaunchSequenceCoordinator.SOURCE_WAKE_QUICKBOOT, wakeTime);
+                coordinator.requestStart(LaunchSequenceCoordinator.SOURCE_WAKE_QUICKBOOT, quickWakeTime);
         assertTrue(wake.shouldStart);
         assertTrue(wake.generation > boot.generation);
+        assertTrue(coordinator.finishSequence(wake.generation));
+
+        // Another wake 5 minutes later also succeeds
+        long laterWakeTime = quickWakeTime + 300_000L;
+        assertFalse(coordinator.shouldSuppressActivityAutoCountdown(laterWakeTime));
+        LaunchSequenceCoordinator.TriggerDecision wake2 =
+                coordinator.requestStart(LaunchSequenceCoordinator.SOURCE_WAKE_QUICKBOOT, laterWakeTime);
+        assertTrue(wake2.shouldStart);
     }
 
     @Test

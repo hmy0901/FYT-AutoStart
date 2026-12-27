@@ -40,9 +40,13 @@ import androidx.core.app.NotificationCompat;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class SequentialLaunchService extends Service {
     private static final String TAG = "SequentialLaunchSvc";
@@ -53,11 +57,21 @@ public class SequentialLaunchService extends Service {
 
     public static final String ACTION_START_SEQUENCE = "com.fyt.autostart.ACTION_START_SEQUENCE";
     public static final String ACTION_STOP_SERVICE = "com.fyt.autostart.ACTION_STOP_SERVICE";
+    public static final String ACTION_CANCEL_SEQUENCE = "com.fyt.autostart.ACTION_CANCEL_SEQUENCE";
+    public static final String ACTION_TEST_CLEANUP = "com.fyt.autostart.ACTION_TEST_CLEANUP";
     public static final String ACTION_TEST_WIFI = "com.fyt.autostart.ACTION_TEST_WIFI";
     public static final String ACTION_TEST_BT = "com.fyt.autostart.ACTION_TEST_BT";
     public static final String EXTRA_TRIGGER_SOURCE = "trigger_source";
 
+    public interface ServiceStateListener {
+        void onServiceStateChanged();
+    }
+
     private static final LaunchSequenceCoordinator sequenceCoordinator = new LaunchSequenceCoordinator();
+    private static final AtomicBoolean cleanupWorkerInFlight = new AtomicBoolean(false);
+    private static final AtomicLong standaloneCleanupToken = new AtomicLong(100_000L);
+    private static final CopyOnWriteArrayList<ServiceStateListener> stateListeners = new CopyOnWriteArrayList<>();
+    private static volatile String currentStatusText = "";
 
     // Isolated handlers: sequenceHandler ONLY handles launch sequence / cleanup / retry callbacks,
     // while guardHandler handles Wi-Fi / Bluetooth / OTA callbacks so cancelling a sequence never
@@ -78,13 +92,44 @@ public class SequentialLaunchService extends Service {
     private boolean hasCheckedOtaThisSession = false;
     private String lastLaunchedPackage = "";
     private volatile AtomicBoolean activeCleanupCancelFlag;
+    private volatile long activeCleanupSessionToken = 0L;
 
     public static boolean isSequenceRunning() {
         return sequenceCoordinator.isRunning();
     }
 
+    public static boolean isCleanupRunning() {
+        return cleanupWorkerInFlight.get();
+    }
+
+    public static String getCurrentStatusText() {
+        return currentStatusText;
+    }
+
     public static boolean shouldSuppressActivityAutoCountdown() {
         return sequenceCoordinator.shouldSuppressActivityAutoCountdown(SystemClock.elapsedRealtime());
+    }
+
+    public static void addStateListener(ServiceStateListener listener) {
+        if (listener != null && !stateListeners.contains(listener)) {
+            stateListeners.add(listener);
+        }
+    }
+
+    public static void removeStateListener(ServiceStateListener listener) {
+        stateListeners.remove(listener);
+    }
+
+    private void notifyStateChanged() {
+        if (sequenceHandler == null) return;
+        sequenceHandler.post(() -> {
+            for (ServiceStateListener l : stateListeners) {
+                try {
+                    l.onServiceStateChanged();
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     @Override
@@ -108,6 +153,18 @@ public class SequentialLaunchService extends Service {
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
+        }
+
+        if (intent != null && ACTION_CANCEL_SEQUENCE.equals(intent.getAction())) {
+            cancelPendingSequence("user_cancel_sequence");
+            updateNotification("已取消目前序列／清理作業（保活服務待命中）");
+            notifyStateChanged();
+            return START_STICKY;
+        }
+
+        if (intent != null && ACTION_TEST_CLEANUP.equals(intent.getAction())) {
+            runStandaloneCleanupTest();
+            return START_STICKY;
         }
 
         if (intent != null && ACTION_TEST_WIFI.equals(intent.getAction())) {
@@ -145,6 +202,94 @@ public class SequentialLaunchService extends Service {
         return START_STICKY;
     }
 
+    // region Standalone Manual Cleanup Test
+
+    private void runStandaloneCleanupTest() {
+        if (sequenceCoordinator.isRunning() || cleanupWorkerInFlight.get()) {
+            recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                    "CLEANUP_TEST_SKIP", "", 0, "BUSY", "sequence_or_cleanup_already_running");
+            updateNotification("目前已有序列或清理作業執行中");
+            notifyStateChanged();
+            return;
+        }
+
+        final long token = standaloneCleanupToken.incrementAndGet();
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        activeCleanupCancelFlag = cancelFlag;
+        activeCleanupSessionToken = token;
+        cleanupWorkerInFlight.set(true);
+
+        final List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
+        final String mode = PrefsManager.getPreLaunchCleanupMode(this);
+        final String scope = PrefsManager.getPreLaunchCleanupScope(this);
+        final Set<String> excluded = PrefsManager.getCleanupExcludedPackages(this);
+        final boolean forceStopEnabled = PrefsManager.isShizukuForceStopEnabled(this);
+        final Set<String> forceStopConsented = PrefsManager.getShizukuForceStopConsentedPackages(this);
+        final long deadline = SystemClock.elapsedRealtime() + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS;
+
+        acquireWakeLock(LaunchSequenceCoordinator.MIN_WAKELOCK_MS);
+        updateNotification("正在執行手動清理測試...");
+        notifyStateChanged();
+
+        final Runnable timeoutGuard = () -> {
+            if (activeCleanupSessionToken == token && cleanupWorkerInFlight.get()) {
+                cancelFlag.set(true);
+                RecentsCleanupAccessibilityService.cancelActiveSession(token);
+                recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                        "CLEANUP_TEST", "", 0, "TIMEOUT", "hard_timeout_10s");
+                notifyStateChanged();
+            }
+        };
+        sequenceHandler.postDelayed(timeoutGuard, LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS);
+
+        try {
+            workerExecutor.execute(() -> {
+                CleanupMode.CleanupResult result = null;
+                try {
+                    CleanupMode.CleanupRequest req = new CleanupMode.CleanupRequest(
+                            token,
+                            LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                            mode,
+                            scope,
+                            queue,
+                            excluded,
+                            forceStopEnabled,
+                            forceStopConsented,
+                            cancelFlag,
+                            deadline);
+                    result = CleanupEngine.execute(getApplicationContext(), req);
+                } finally {
+                    cleanupWorkerInFlight.set(false);
+                    final CleanupMode.CleanupResult finalRes = result;
+                    sequenceHandler.post(() -> {
+                        sequenceHandler.removeCallbacks(timeoutGuard);
+                        if (!sequenceCoordinator.isRunning()) {
+                            releaseWakeLock();
+                        }
+                        if (finalRes != null) {
+                            recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                                    "CLEANUP_TEST", "", 0, finalRes.backendStatus.name(),
+                                    finalRes.toCompactSummary());
+                            updateNotification("清理測試完成：" + finalRes.summaryReason);
+                        } else {
+                            updateNotification("清理測試已結束");
+                        }
+                        notifyStateChanged();
+                    });
+                }
+            });
+        } catch (Exception e) {
+            cleanupWorkerInFlight.set(false);
+            sequenceHandler.removeCallbacks(timeoutGuard);
+            releaseWakeLock();
+            recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                    "CLEANUP_TEST", "", 0, "FAILED", e.getClass().getSimpleName());
+            notifyStateChanged();
+        }
+    }
+
+    // endregion
+
     // region Sequential Launcher
 
     private void handleSequenceStartRequest(String source) {
@@ -152,6 +297,16 @@ public class SequentialLaunchService extends Service {
         if (queue.isEmpty()) {
             recordDiagnostic(source, "SEQUENCE_SKIP", "", 0, "EMPTY_QUEUE", "no_items");
             updateNotification("啟動清單為空，保活服務待命中");
+            notifyStateChanged();
+            return;
+        }
+
+        if (cleanupWorkerInFlight.get()) {
+            // Do not start a conflicting sequence while an older cleanup worker has not yet exited
+            recordDiagnostic(source, "SEQUENCE_BLOCKED", "", 0, "CLEANUP_STILL_IN_FLIGHT",
+                    "refused_to_overlap_inflight_cleanup");
+            updateNotification("前次清理尚未結束，為避免誤殺已略過本次觸發");
+            notifyStateChanged();
             return;
         }
 
@@ -169,6 +324,7 @@ public class SequentialLaunchService extends Service {
         lastLaunchedPackage = "";
 
         final boolean cleanupEnabled = PrefsManager.isPreLaunchCleanupEnabled(this);
+        final String cleanupMode = PrefsManager.getPreLaunchCleanupMode(this);
         final String cleanupScope = PrefsManager.getPreLaunchCleanupScope(this);
         final int cleanupWaitSec = PrefsManager.getPreLaunchCleanupWaitSeconds(this);
         final boolean autoRetryEnabled = PrefsManager.isAutoRetryFailedLaunchEnabled(this);
@@ -181,11 +337,13 @@ public class SequentialLaunchService extends Service {
         recordDiagnostic(source, "SEQUENCE_START", "", 0, "ACCEPTED",
                 "gen=" + gen + ",items=" + queue.size()
                         + ",cleanup=" + cleanupEnabled
+                        + ",mode=" + cleanupMode
                         + ",retry=" + autoRetryEnabled
                         + ",wakelockMs=" + wakeLockMs);
+        notifyStateChanged();
 
         if (cleanupEnabled) {
-            runPreLaunchCleanupThenStart(gen, source, queue, cleanupScope, cleanupWaitSec,
+            runPreLaunchCleanupThenStart(gen, source, queue, cleanupMode, cleanupScope, cleanupWaitSec,
                     autoRetryEnabled, returnHomeEnabled);
         } else {
             scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);
@@ -196,6 +354,7 @@ public class SequentialLaunchService extends Service {
             final long gen,
             final String source,
             final List<LaunchItem> queue,
+            final String cleanupMode,
             final String cleanupScope,
             final int cleanupWaitSec,
             final boolean autoRetryEnabled,
@@ -208,7 +367,15 @@ public class SequentialLaunchService extends Service {
         updateNotification("啟動前清除後台執行中...");
         final AtomicBoolean cancelFlag = new AtomicBoolean(false);
         activeCleanupCancelFlag = cancelFlag;
+        activeCleanupSessionToken = gen;
+        cleanupWorkerInFlight.set(true);
+        notifyStateChanged();
+
         final AtomicBoolean handedOff = new AtomicBoolean(false);
+        final Set<String> userExcluded = PrefsManager.getCleanupExcludedPackages(this);
+        final boolean forceStopEnabled = PrefsManager.isShizukuForceStopEnabled(this);
+        final Set<String> forceStopConsented = PrefsManager.getShizukuForceStopConsentedPackages(this);
+        final long deadline = SystemClock.elapsedRealtime() + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS;
 
         final Runnable timeoutRunnable = () -> {
             if (!sequenceCoordinator.isActiveGeneration(gen)) {
@@ -216,39 +383,78 @@ public class SequentialLaunchService extends Service {
             }
             if (handedOff.compareAndSet(false, true)) {
                 cancelFlag.set(true);
-                Log.w(TAG, "Pre-launch cleanup timed out; continuing launch sequence.");
+                RecentsCleanupAccessibilityService.cancelActiveSession(gen);
+                Log.w(TAG, "Pre-launch cleanup timed out; verifying worker stopped before launch.");
                 recordDiagnostic(source, "CLEANUP_RESULT", "", 0, "TIMED_OUT",
                         "hard_timeout_" + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS + "ms");
-                schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+
+                // Grace check: wait briefly for worker to exit on cancelFlag so late cleanup can never kill newly launched apps
+                sequenceHandler.postDelayed(() -> {
+                    if (!sequenceCoordinator.isActiveGeneration(gen)) return;
+                    if (cleanupWorkerInFlight.get()) {
+                        recordDiagnostic(source, "CLEANUP_TIMEOUT_GUARD", "", 0, "ABORTED_UNSAFE_OVERLAP",
+                                "cleanup_worker_still_active_after_timeout");
+                        finishSequenceWithStatus(gen, source, "清理逾時且背景工作未結束，已安全中止避免衝突");
+                    } else {
+                        schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+                    }
+                }, 600L);
             }
         };
         sequenceHandler.postDelayed(timeoutRunnable, LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS);
 
         try {
             workerExecutor.execute(() -> {
-                BackgroundCleanupPolicy.CleanupReport report =
-                        BackgroundCleanupPolicy.executeCleanup(getApplicationContext(), cleanupScope, queue, cancelFlag);
-
-                sequenceHandler.post(() -> {
-                    sequenceHandler.removeCallbacks(timeoutRunnable);
-                    if (!sequenceCoordinator.isActiveGeneration(gen)) {
-                        return;
-                    }
-                    if (handedOff.compareAndSet(false, true)) {
-                        String outcome = report.cancelled ? "CANCELLED"
-                                : (report.failedCount > 0 && report.attemptedCount == 0
-                                ? "FAILED" : "REQUESTED_UNVERIFIABLE");
-                        recordDiagnostic(source, "CLEANUP_RESULT", "", 0, outcome, report.toSummaryString());
-                        schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
-                    }
-                });
+                CleanupMode.CleanupResult result = null;
+                try {
+                    CleanupMode.CleanupRequest req = new CleanupMode.CleanupRequest(
+                            gen,
+                            source,
+                            cleanupMode,
+                            cleanupScope,
+                            queue,
+                            userExcluded,
+                            forceStopEnabled,
+                            forceStopConsented,
+                            cancelFlag,
+                            deadline);
+                    result = CleanupEngine.execute(getApplicationContext(), req);
+                } finally {
+                    cleanupWorkerInFlight.set(false);
+                    final CleanupMode.CleanupResult finalResult = result;
+                    sequenceHandler.post(() -> {
+                        sequenceHandler.removeCallbacks(timeoutRunnable);
+                        notifyStateChanged();
+                        if (!sequenceCoordinator.isActiveGeneration(gen)) {
+                            return;
+                        }
+                        if (handedOff.compareAndSet(false, true)) {
+                            if (finalResult != null) {
+                                String outcome = finalResult.cancelled ? "CANCELLED"
+                                        : finalResult.backendStatus.name();
+                                recordDiagnostic(source, "CLEANUP_RESULT", "", 0, outcome,
+                                        finalResult.toCompactSummary());
+                                // If no backend could execute (e.g. Android 14+ without A11y/Shizuku),
+                                // skip post-cleanup delay and continue launch sequence immediately.
+                                if (finalResult.actualBackend.isEmpty() || finalResult.attemptedCount == 0) {
+                                    updateNotification(finalResult.summaryReason + "，繼續啟動序列...");
+                                    scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);
+                                    return;
+                                }
+                            }
+                            schedulePostCleanupWait(gen, source, queue, cleanupWaitSec,
+                                    autoRetryEnabled, returnHomeEnabled);
+                        }
+                    });
+                }
             });
         } catch (Exception e) {
+            cleanupWorkerInFlight.set(false);
             sequenceHandler.removeCallbacks(timeoutRunnable);
             Log.e(TAG, "Failed to submit pre-launch cleanup task", e);
             recordDiagnostic(source, "CLEANUP_RESULT", "", 0, "FAILED", e.getClass().getSimpleName());
             if (handedOff.compareAndSet(false, true) && sequenceCoordinator.isActiveGeneration(gen)) {
-                schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
+                scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);
             }
         }
     }
@@ -265,7 +471,7 @@ public class SequentialLaunchService extends Service {
             return;
         }
         int safeWaitSec = BackgroundCleanupPolicy.normalizeWaitSeconds(cleanupWaitSec);
-        updateNotification("已送出後台清理請求，等待 " + safeWaitSec + " 秒後啟動序列...");
+        updateNotification("後台清理已完成階段作業，等待 " + safeWaitSec + " 秒後啟動序列...");
         sequenceHandler.postDelayed(() -> {
             if (!sequenceCoordinator.isActiveGeneration(gen)) {
                 return;
@@ -307,7 +513,7 @@ public class SequentialLaunchService extends Service {
 
         final LaunchItem item = queue.get(index);
         long delayMs = Math.max(0, item.getDelaySeconds()) * 1000L;
-        String waitMsg = String.format("等待 %d 秒後執行：%s (%d/%d)",
+        String waitMsg = String.format(Locale.TRADITIONAL_CHINESE, "等待 %d 秒後執行：%s (%d/%d)",
                 item.getDelaySeconds(), item.getDisplayTitle(), index + 1, queue.size());
         updateNotification(waitMsg);
 
@@ -316,7 +522,7 @@ public class SequentialLaunchService extends Service {
                 return;
             }
             try {
-                updateNotification(String.format("正在執行：%s (%d/%d)",
+                updateNotification(String.format(Locale.TRADITIONAL_CHINESE, "正在執行：%s (%d/%d)",
                         item.getDisplayTitle(), index + 1, queue.size()));
                 executeItemAndAdvance(gen, source, queue, index, item, autoRetryEnabled, returnHomeEnabled);
             } catch (Exception e) {
@@ -398,8 +604,6 @@ public class SequentialLaunchService extends Service {
             return;
         }
 
-        // Intent was dispatched without exception.
-        // Only perform foreground verification if Usage Access is explicitly granted.
         if (!AppLaunchReliabilityHelper.hasUsageStatsPermission(this)) {
             recordDiagnostic(source, "APP_LAUNCH", pkg, attempt,
                     AppLaunchReliabilityHelper.LaunchOutcome.INTENT_SENT_UNVERIFIED.name(),
@@ -408,7 +612,6 @@ public class SequentialLaunchService extends Service {
             return;
         }
 
-        // Usage Access granted: wait briefly and check UsageStatsManager off the main thread.
         sequenceHandler.postDelayed(() -> {
             if (!sequenceCoordinator.isActiveGeneration(gen)) {
                 return;
@@ -606,10 +809,15 @@ public class SequentialLaunchService extends Service {
     }
 
     private void finishSequence(long gen, String source) {
+        finishSequenceWithStatus(gen, source, "序列啟動完成（FYT 防殺保活運行中）");
+    }
+
+    private void finishSequenceWithStatus(long gen, String source, String notifText) {
         if (sequenceCoordinator.finishSequence(gen)) {
             releaseWakeLock();
             recordDiagnostic(source, "SEQUENCE_FINISH", "", 0, "COMPLETED", "gen=" + gen);
-            updateNotification("序列啟動完成（FYT 防殺保活運行中）");
+            updateNotification(notifText);
+            notifyStateChanged();
         }
     }
 
@@ -618,19 +826,24 @@ public class SequentialLaunchService extends Service {
             activeCleanupCancelFlag.set(true);
             activeCleanupCancelFlag = null;
         }
+        if (activeCleanupSessionToken != 0L) {
+            RecentsCleanupAccessibilityService.cancelActiveSession(activeCleanupSessionToken);
+            activeCleanupSessionToken = 0L;
+        }
         if (sequenceHandler != null) {
             sequenceHandler.removeCallbacksAndMessages(null);
         }
     }
 
     private void cancelPendingSequence(String reason) {
-        boolean wasRunning = sequenceCoordinator.isRunning();
+        boolean wasRunning = sequenceCoordinator.isRunning() || cleanupWorkerInFlight.get();
         sequenceCoordinator.cancelActiveSequence();
         clearSequenceCallbacksOnly();
         releaseWakeLock();
         if (wasRunning) {
             recordDiagnostic("system", "SEQUENCE_CANCEL", "", 0, "CANCELLED", reason);
         }
+        notifyStateChanged();
     }
 
     private void recordDiagnostic(String source, String eventType, String pkg,
@@ -899,6 +1112,7 @@ public class SequentialLaunchService extends Service {
     }
 
     private Notification buildNotification(String contentText) {
+        currentStatusText = contentText == null ? "" : contentText;
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent contentPendingIntent = PendingIntent.getActivity(
@@ -921,9 +1135,11 @@ public class SequentialLaunchService extends Service {
     }
 
     private void updateNotification(String contentText) {
+        currentStatusText = contentText == null ? "" : contentText;
         if (notificationManager != null) {
             notificationManager.notify(NOTIFICATION_ID, buildNotification(contentText));
         }
+        notifyStateChanged();
     }
 
     @Override

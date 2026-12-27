@@ -2,22 +2,23 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
-    android:background="@color/card_elevated"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_pill_tonal"
     android:gravity="center_vertical"
+    android:minHeight="56dp"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
+    android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
 
     <TextView
         android:id="@+id/tvWifiPriority"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:background="@color/card_dark"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:background="@color/md_primary_container"
         android:gravity="center"
         android:text="1"
-        android:textColor="@color/accent_blue"
-        android:textSize="12sp"
+        android:textColor="@color/md_on_primary_container"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
     <TextView
@@ -27,48 +28,46 @@
         android:layout_marginHorizontal="10dp"
         android:layout_weight="1"
         android:ellipsize="end"
-        android:maxLines="1"
+        android:maxLines="2"
         android:text="MyCarHotspot"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp"
+        android:textAppearance="@style/TextAppearance.Fyt.Body"
         android:textStyle="bold" />
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnWifiUp"
-        android:layout_width="30dp"
-        android:layout_height="30dp"
+        style="@style/Widget.Fyt.Button.Outlined"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginEnd="4dp"
-        android:backgroundTint="@color/card_dark"
+        android:contentDescription="提高優先順序"
         android:insetTop="0dp"
         android:insetBottom="0dp"
+        android:minWidth="48dp"
         android:padding="0dp"
-        android:text="▲"
-        android:textColor="@color/text_primary"
-        android:textSize="11sp" />
+        android:text="▲" />
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnWifiDown"
-        android:layout_width="30dp"
-        android:layout_height="30dp"
+        style="@style/Widget.Fyt.Button.Outlined"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginEnd="4dp"
-        android:backgroundTint="@color/card_dark"
+        android:contentDescription="降低優先順序"
         android:insetTop="0dp"
         android:insetBottom="0dp"
+        android:minWidth="48dp"
         android:padding="0dp"
-        android:text="▼"
-        android:textColor="@color/text_primary"
-        android:textSize="11sp" />
+        android:text="▼" />
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnWifiRemove"
-        android:layout_width="30dp"
-        android:layout_height="30dp"
-        android:backgroundTint="@color/accent_red"
+        style="@style/Widget.Fyt.Button.Destructive"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="移除此 Wi-Fi"
         android:insetTop="0dp"
         android:insetBottom="0dp"
+        android:minWidth="48dp"
         android:padding="0dp"
-        android:text="✕"
-        android:textColor="@color/text_primary"
-        android:textSize="12sp" />
-
+        android:text="✕" />
 </LinearLayout>

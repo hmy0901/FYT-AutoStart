@@ -1,6 +1,10 @@
 package com.fyt.autostart;
 
 import android.app.ActivityManager;
+import android.app.admin.DevicePolicyManager;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -24,14 +28,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Policy and executor for optional pre-launch background process cleanup.
+ * Shared safety policy for ALL background cleanup backends (Native, Recents Accessibility, Shizuku).
  *
- * <p>Android 10 / FYT limitation note:
- * Ordinary apps with {@code KILL_BACKGROUND_PROCESSES} can only request the OS to kill
- * cached/background processes via {@link ActivityManager#killBackgroundProcesses(String)}.
- * This does NOT force-stop apps, does NOT clear app data/cache/settings, does NOT stop
- * foreground services, and its termination outcome cannot be reliably verified on Android 10
- * without system/root privileges.</p>
+ * <p>Immutable protection rules can NEVER be overridden by user exclusions or JSON import.
+ * Never clears app data, cache, accounts, settings, or disables packages.</p>
  */
 public final class BackgroundCleanupPolicy {
     private static final String TAG = "BgCleanupPolicy";
@@ -43,7 +43,7 @@ public final class BackgroundCleanupPolicy {
     public static final int[] ALLOWED_WAIT_SECONDS = new int[]{1, 2, 3, 5, 10};
 
     /**
-     * Exact packages that must NEVER be cleaned in any scope.
+     * Exact packages that must NEVER be cleaned in any scope or backend.
      */
     private static final Set<String> CRITICAL_EXACT_PACKAGES = new HashSet<>(Arrays.asList(
             "android",
@@ -72,7 +72,8 @@ public final class BackgroundCleanupPolicy {
             "com.google.android.projection.gearhead",
             "com.google.android.carassistant",
             "com.google.android.packageinstaller",
-            "com.google.android.permissioncontroller"
+            "com.google.android.permissioncontroller",
+            "moe.shizuku.privileged.api"
     ));
 
     /**
@@ -101,12 +102,16 @@ public final class BackgroundCleanupPolicy {
             "com.autochips.",
             "com.qualcomm.",
             "com.qti.",
-            "com.mediatek."
+            "com.mediatek.",
+            "com.sec.android.app.launcher",
+            "com.sec.android.daemonapp",
+            "com.samsung.android.incallui",
+            "com.samsung.android.dialer",
+            "com.samsung.android.honeyboard"
     );
 
     /**
-     * Dot-separated package name segments that strongly indicate head-unit hardware/system services.
-     * Checked conservatively to protect unknown OEM car packages.
+     * Dot-separated package segments indicating head-unit hardware, ADAS, audio, or system services.
      */
     private static final Set<String> CRITICAL_SEGMENTS = new HashSet<>(Arrays.asList(
             "syu",
@@ -118,6 +123,11 @@ public final class BackgroundCleanupPolicy {
             "reversecam",
             "avm",
             "avm360",
+            "adas",
+            "dvr",
+            "dashcam",
+            "tpms",
+            "obd",
             "steer",
             "steerwheel",
             "swc",
@@ -131,6 +141,8 @@ public final class BackgroundCleanupPolicy {
             "btphone",
             "btservice",
             "bluetooth",
+            "radio",
+            "tuner",
             "systemui",
             "keyguard",
             "telecom",
@@ -138,6 +150,7 @@ public final class BackgroundCleanupPolicy {
             "inputmethod",
             "ime",
             "accessibility",
+            "deviceadmin",
             "dsp",
             "frontvideo",
             "backvideo"
@@ -161,6 +174,9 @@ public final class BackgroundCleanupPolicy {
         SKIPPED_PERSISTENT,
         SKIPPED_HOME_LAUNCHER,
         SKIPPED_IME_OR_A11Y,
+        SKIPPED_DEVICE_ADMIN,
+        SKIPPED_ACTIVE_OR_FOREGROUND,
+        SKIPPED_USER_EXCLUDED,
         SKIPPED_SYSTEM_CONSERVATIVE,
         SKIPPED_NOT_IN_QUEUE,
         SKIPPED_NOT_INSTALLED
@@ -269,6 +285,29 @@ public final class BackgroundCleanupPolicy {
         }
     }
 
+    public static final class CleanupPreview {
+        public final String scope;
+        public final List<String> eligiblePackages;
+        public final List<CleanupDecision> protectedDecisions;
+        public final List<String> userExcludedPackages;
+        public final List<String> activeOrForegroundPackages;
+        public final List<String> missingPackages;
+
+        public CleanupPreview(String scope,
+                              List<String> eligiblePackages,
+                              List<CleanupDecision> protectedDecisions,
+                              List<String> userExcludedPackages,
+                              List<String> activeOrForegroundPackages,
+                              List<String> missingPackages) {
+            this.scope = scope;
+            this.eligiblePackages = Collections.unmodifiableList(eligiblePackages);
+            this.protectedDecisions = Collections.unmodifiableList(protectedDecisions);
+            this.userExcludedPackages = Collections.unmodifiableList(userExcludedPackages);
+            this.activeOrForegroundPackages = Collections.unmodifiableList(activeOrForegroundPackages);
+            this.missingPackages = Collections.unmodifiableList(missingPackages);
+        }
+    }
+
     private BackgroundCleanupPolicy() {}
 
     public static String normalizeScope(String raw) {
@@ -288,7 +327,7 @@ public final class BackgroundCleanupPolicy {
     }
 
     /**
-     * Pure-Java eligibility decision for a single installed package.
+     * Backward-compatible 6-arg evaluator (preserves beta.1 callers and unit tests).
      */
     public static CleanupDecision evaluatePackage(
             PackageDescriptor pkg,
@@ -297,6 +336,24 @@ public final class BackgroundCleanupPolicy {
             Set<String> queueAppPackages,
             Set<String> homeLauncherPackages,
             Set<String> imeAndA11yPackages) {
+        return evaluatePackage(
+                pkg, scope, ownPackageName, queueAppPackages, homeLauncherPackages,
+                imeAndA11yPackages, Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
+    }
+
+    /**
+     * Full pure-Java eligibility decision shared across all backends.
+     */
+    public static CleanupDecision evaluatePackage(
+            PackageDescriptor pkg,
+            String scope,
+            String ownPackageName,
+            Set<String> queueAppPackages,
+            Set<String> homeLauncherPackages,
+            Set<String> imeAndA11yPackages,
+            Set<String> deviceAdminPackages,
+            Set<String> activeOrForegroundPackages,
+            Set<String> userExcludedPackages) {
 
         String name = pkg == null ? "" : pkg.packageName;
         if (name.isEmpty()) {
@@ -322,8 +379,20 @@ public final class BackgroundCleanupPolicy {
             return new CleanupDecision(name, Disposition.SKIPPED_IME_OR_A11Y, "active_ime_or_a11y");
         }
 
+        if (deviceAdminPackages != null && deviceAdminPackages.contains(name)) {
+            return new CleanupDecision(name, Disposition.SKIPPED_DEVICE_ADMIN, "device_admin");
+        }
+
         if (isCriticalPackageName(lower)) {
             return new CleanupDecision(name, Disposition.SKIPPED_PROTECTED_CRITICAL, "critical_allowlist_protection");
+        }
+
+        if (activeOrForegroundPackages != null && activeOrForegroundPackages.contains(name)) {
+            return new CleanupDecision(name, Disposition.SKIPPED_ACTIVE_OR_FOREGROUND, "active_or_foreground");
+        }
+
+        if (userExcludedPackages != null && userExcludedPackages.contains(name)) {
+            return new CleanupDecision(name, Disposition.SKIPPED_USER_EXCLUDED, "user_excluded");
         }
 
         boolean inQueue = queueAppPackages != null && queueAppPackages.contains(name);
@@ -370,7 +439,7 @@ public final class BackgroundCleanupPolicy {
     }
 
     /**
-     * Pure-Java planning helper that evaluates installed packages + missing queue packages.
+     * Backward-compatible 6-arg planner.
      */
     public static List<CleanupDecision> planCleanup(
             List<PackageDescriptor> installedPackages,
@@ -379,6 +448,25 @@ public final class BackgroundCleanupPolicy {
             Set<String> queueAppPackages,
             Set<String> homeLauncherPackages,
             Set<String> imeAndA11yPackages) {
+        return planCleanup(
+                installedPackages, scope, ownPackageName, queueAppPackages,
+                homeLauncherPackages, imeAndA11yPackages,
+                Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
+    }
+
+    /**
+     * Full pure-Java planner evaluating installed packages and missing queue packages.
+     */
+    public static List<CleanupDecision> planCleanup(
+            List<PackageDescriptor> installedPackages,
+            String scope,
+            String ownPackageName,
+            Set<String> queueAppPackages,
+            Set<String> homeLauncherPackages,
+            Set<String> imeAndA11yPackages,
+            Set<String> deviceAdminPackages,
+            Set<String> activeOrForegroundPackages,
+            Set<String> userExcludedPackages) {
 
         String normalizedScope = normalizeScope(scope);
         Map<String, PackageDescriptor> installedMap = new LinkedHashMap<>();
@@ -395,28 +483,116 @@ public final class BackgroundCleanupPolicy {
             if (queueAppPackages != null) {
                 for (String pkgName : queueAppPackages) {
                     if (pkgName == null || pkgName.trim().isEmpty()) continue;
-                    PackageDescriptor desc = installedMap.get(pkgName.trim());
+                    String trimmed = pkgName.trim();
+                    PackageDescriptor desc = installedMap.get(trimmed);
                     if (desc == null) {
-                        decisions.add(new CleanupDecision(pkgName.trim(),
+                        decisions.add(new CleanupDecision(trimmed,
                                 Disposition.SKIPPED_NOT_INSTALLED, "not_installed"));
                     } else {
                         decisions.add(evaluatePackage(desc, normalizedScope, ownPackageName,
-                                queueAppPackages, homeLauncherPackages, imeAndA11yPackages));
+                                queueAppPackages, homeLauncherPackages, imeAndA11yPackages,
+                                deviceAdminPackages, activeOrForegroundPackages, userExcludedPackages));
                     }
                 }
             }
         } else {
             for (PackageDescriptor desc : installedMap.values()) {
                 decisions.add(evaluatePackage(desc, normalizedScope, ownPackageName,
-                        queueAppPackages, homeLauncherPackages, imeAndA11yPackages));
+                        queueAppPackages, homeLauncherPackages, imeAndA11yPackages,
+                        deviceAdminPackages, activeOrForegroundPackages, userExcludedPackages));
             }
         }
         return decisions;
     }
 
     /**
-     * Executes background cleanup on the caller's background thread.
-     * MUST NOT be called on the UI main thread.
+     * Collects live device package metadata and computes shared policy decisions without mutating any app.
+     */
+    public static List<CleanupDecision> planCleanupForDevice(
+            Context context,
+            String scope,
+            List<LaunchItem> queue,
+            Set<String> userExcludedPackages) {
+
+        PackageManager pm = context.getPackageManager();
+        if (pm == null) return Collections.emptyList();
+
+        Set<String> queueApps = extractQueueAppPackages(queue);
+        Set<String> homePackages = queryHomeLauncherPackages(pm);
+        Set<String> imeAndA11yPackages = queryProtectedImeAndA11yPackages(context);
+        Set<String> adminPackages = queryDeviceAdminPackages(context);
+        Set<String> activePackages = queryRecentlyActiveForegroundPackages(context);
+        Set<String> launcherPackages = queryLauncherActivityPackages(pm);
+
+        List<PackageDescriptor> installed = new ArrayList<>();
+        List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+        if (apps != null) {
+            for (ApplicationInfo ai : apps) {
+                if (ai == null || ai.packageName == null) continue;
+                boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+                boolean isPersistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
+                boolean hasLauncher = launcherPackages.contains(ai.packageName);
+                installed.add(new PackageDescriptor(
+                        ai.packageName, isSystem, isUpdatedSystem, isPersistent, hasLauncher));
+            }
+        }
+
+        return planCleanup(
+                installed,
+                scope,
+                context.getPackageName(),
+                queueApps,
+                homePackages,
+                imeAndA11yPackages,
+                adminPackages,
+                activePackages,
+                userExcludedPackages);
+    }
+
+    /**
+     * Dry-run preview of cleanup decisions for UI inspection. Never touches or launches any other app.
+     */
+    public static CleanupPreview previewCleanup(
+            Context context,
+            String scope,
+            List<LaunchItem> queue,
+            Set<String> userExcludedPackages) {
+
+        String normScope = normalizeScope(scope);
+        List<CleanupDecision> decisions = planCleanupForDevice(context, normScope, queue, userExcludedPackages);
+        List<String> eligible = new ArrayList<>();
+        List<CleanupDecision> protectedList = new ArrayList<>();
+        List<String> userExcluded = new ArrayList<>();
+        List<String> activeList = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+
+        for (CleanupDecision d : decisions) {
+            switch (d.disposition) {
+                case ELIGIBLE:
+                    eligible.add(d.packageName);
+                    break;
+                case SKIPPED_USER_EXCLUDED:
+                    userExcluded.add(d.packageName);
+                    break;
+                case SKIPPED_ACTIVE_OR_FOREGROUND:
+                    activeList.add(d.packageName);
+                    break;
+                case SKIPPED_NOT_INSTALLED:
+                    missing.add(d.packageName);
+                    break;
+                case SKIPPED_NOT_IN_QUEUE:
+                    break;
+                default:
+                    protectedList.add(d);
+                    break;
+            }
+        }
+        return new CleanupPreview(normScope, eligible, protectedList, userExcluded, activeList, missing);
+    }
+
+    /**
+     * Legacy helper retained for backward compatibility with direct native execution callers.
      */
     public static CleanupReport executeCleanup(
             Context context,
@@ -438,41 +614,16 @@ public final class BackgroundCleanupPolicy {
 
         try {
             ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-            PackageManager pm = context.getPackageManager();
-            if (am == null || pm == null) {
+            if (am == null) {
                 return new CleanupReport(normalizedScope, 0, 0, 0, 1,
                         false, false, System.currentTimeMillis() - startMs,
                         Collections.singletonList(new PackageExecutionResult(
-                                "<system>", ExecutionStatus.FAILED, "ActivityManager_or_PackageManager_null")),
+                                "<system>", ExecutionStatus.FAILED, "ActivityManager_null")),
                         limitation);
             }
 
-            Set<String> queueApps = extractQueueAppPackages(queue);
-            Set<String> homePackages = queryHomeLauncherPackages(pm);
-            Set<String> imeAndA11yPackages = queryProtectedImeAndA11yPackages(context);
-            Set<String> launcherPackages = queryLauncherActivityPackages(pm);
-
-            List<PackageDescriptor> installed = new ArrayList<>();
-            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
-            if (apps != null) {
-                for (ApplicationInfo ai : apps) {
-                    if (ai == null || ai.packageName == null) continue;
-                    boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-                    boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
-                    boolean isPersistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
-                    boolean hasLauncher = launcherPackages.contains(ai.packageName);
-                    installed.add(new PackageDescriptor(
-                            ai.packageName, isSystem, isUpdatedSystem, isPersistent, hasLauncher));
-                }
-            }
-
-            List<CleanupDecision> decisions = planCleanup(
-                    installed,
-                    normalizedScope,
-                    context.getPackageName(),
-                    queueApps,
-                    homePackages,
-                    imeAndA11yPackages);
+            List<CleanupDecision> decisions = planCleanupForDevice(
+                    context, normalizedScope, queue, PrefsManager.getCleanupExcludedPackages(context));
 
             for (CleanupDecision decision : decisions) {
                 if (cancelFlag != null && cancelFlag.get()) {
@@ -547,8 +698,28 @@ public final class BackgroundCleanupPolicy {
         return pkgs;
     }
 
-    private static Set<String> queryHomeLauncherPackages(PackageManager pm) {
+    public static boolean isLikelyCarHeadUnit(Context context) {
+        if (context == null) return false;
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) return false;
+            if (pm.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)) {
+                return true;
+            }
+            // Check known FYT / SYU core service package without fabricating non-standard broadcasts
+            try {
+                pm.getPackageInfo("com.syu.ms", 0);
+                return true;
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public static Set<String> queryHomeLauncherPackages(PackageManager pm) {
         Set<String> homes = new HashSet<>();
+        if (pm == null) return homes;
         try {
             Intent homeIntent = new Intent(Intent.ACTION_MAIN);
             homeIntent.addCategory(Intent.CATEGORY_HOME);
@@ -624,5 +795,71 @@ public final class BackgroundCleanupPolicy {
         }
 
         return protectedPkgs;
+    }
+
+    private static Set<String> queryDeviceAdminPackages(Context context) {
+        Set<String> admins = new HashSet<>();
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm != null) {
+                List<ComponentName> list = dpm.getActiveAdmins();
+                if (list != null) {
+                    for (ComponentName cn : list) {
+                        if (cn != null && cn.getPackageName() != null) {
+                            admins.add(cn.getPackageName());
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query device admin packages", e);
+        }
+        return admins;
+    }
+
+    /**
+     * Best-effort detection of currently foreground package (only when Usage Access is granted)
+     * so we avoid disrupting an app the user is actively interacting with.
+     */
+    private static Set<String> queryRecentlyActiveForegroundPackages(Context context) {
+        Set<String> active = new HashSet<>();
+        if (!AppLaunchReliabilityHelper.hasUsageStatsPermission(context)) {
+            return active;
+        }
+        try {
+            UsageStatsManager usm = (UsageStatsManager) context.getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) return active;
+            long now = System.currentTimeMillis();
+            List<UsageStats> stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 10_000L, now);
+            if (stats == null) return active;
+            String mostRecentPkg = null;
+            long mostRecentTime = 0L;
+            for (UsageStats s : stats) {
+                if (s == null || s.getPackageName() == null) continue;
+                if (s.getLastTimeUsed() > mostRecentTime && (now - s.getLastTimeUsed()) <= 5_000L) {
+                    mostRecentTime = s.getLastTimeUsed();
+                    mostRecentPkg = s.getPackageName();
+                }
+            }
+            if (mostRecentPkg != null && !mostRecentPkg.equals(context.getPackageName())) {
+                active.add(mostRecentPkg);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query active foreground package", e);
+        }
+        return active;
+    }
+
+    public static List<String> getImmutableProtectionSummaryLines() {
+        return Arrays.asList(
+                "本程式自身與 Debug 測試版（com.fyt.autostart / .debug）",
+                "系統常駐（FLAG_PERSISTENT）、未知系統／特權服務",
+                "所有已安裝之系統桌面（Home Launcher）與 SystemUI",
+                "已啟用之輸入法（IME）、無障礙服務與裝置管理員",
+                "Google Play 服務（GMS / GSF）、WebView、語音助理核心",
+                "FYT / SYU / UIS7862 原廠服務（com.syu.*、com.fyt.*、com.sprd.*、com.unisoc.*）",
+                "CAN Bus、倒車影像、環景 AVM、行車紀錄 DVR、ADAS、胎壓 TPMS、方控、藍牙電話、收音機與 DSP 音訊服務",
+                "目前正在前景使用中之應用程式（具使用情況存取權限時）"
+        );
     }
 }

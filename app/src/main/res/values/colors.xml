@@ -1,12 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_dark">#12161F</color>
-    <color name="card_dark">#1D2432</color>
-    <color name="card_elevated">#263042</color>
-    <color name="accent_blue">#3B82F6</color>
-    <color name="accent_green">#22C55E</color>
-    <color name="accent_amber">#F59E0B</color>
-    <color name="accent_red">#EF4444</color>
-    <color name="text_primary">#F8FAFC</color>
-    <color name="text_secondary">#94A3B8</color>
-    <color name="divider">#2E3A4E</color>
+    <!-- Material 3 Expressive × Android Automotive Light Palette (all pairs verified >= 4.5:1) -->
+    <color name="md_surface">#F5F7FC</color>
+    <color name="md_surface_container">#FFFFFF</color>
+    <color name="md_surface_container_high">#E9EDF5</color>
+    <color name="md_primary">#365CBA</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#DCE6FF</color>
+    <color name="md_on_primary_container">#162B55</color>
+    <color name="md_on_surface">#181D29</color>
+    <color name="md_on_surface_variant">#4C586D</color>
+    <color name="md_outline">#C7CEDC</color>
+    <color name="md_outline_variant">#DDE3EE</color>
+
+    <!-- Semantic Status Tokens -->
+    <color name="status_success">#176646</color>
+    <color name="status_success_container">#DCF5E7</color>
+    <color name="status_warning">#8A4C00</color>
+    <color name="status_warning_container">#FFF0D6</color>
+    <color name="status_error">#B3261E</color>
+    <color name="status_error_container">#FCE4E2</color>
+
+    <!-- Legacy aliases mapped cleanly to theme tokens -->
+    <color name="bg_dark">@color/md_surface</color>
+    <color name="card_dark">@color/md_surface_container</color>
+    <color name="card_elevated">@color/md_surface_container_high</color>
+    <color name="accent_blue">@color/md_primary</color>
+    <color name="accent_green">@color/status_success</color>
+    <color name="accent_amber">@color/status_warning</color>
+    <color name="accent_red">@color/status_error</color>
+    <color name="text_primary">@color/md_on_surface</color>
+    <color name="text_secondary">@color/md_on_surface_variant</color>
+    <color name="divider">@color/md_outline_variant</color>
 </resources>
