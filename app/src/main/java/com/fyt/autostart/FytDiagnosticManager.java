@@ -215,6 +215,24 @@ public final class FytDiagnosticManager {
     }
 
     /**
+     * Saves a one-shot, privacy-redacted Recents UI structure snapshot (captured on background
+     * thread via {@link RecentsCleanupAccessibilityService#captureRecentsStructureDiagnostic})
+     * into the current or newly initialized diagnostic session so the user can export it cleanly.
+     */
+    public static FytCleanupDiagnosticSession saveRecentsStructureSnapshot(
+            Context context, org.json.JSONObject structureJson) {
+        if (context == null || structureJson == null) return null;
+        FytCleanupDiagnosticSession session = loadSession(context);
+        if (session == null || session.startedWallTimeMs <= 0L) {
+            session = startOemBaseline(context, Collections.emptyList());
+            session.stage = FytCleanupDiagnosticSession.STAGE_OEM_CLEAN_DONE;
+        }
+        session.recentsUiStructureJson = structureJson.toString();
+        saveSessionSync(context, session);
+        return session;
+    }
+
+    /**
      * Reads strictly public PackageManager ApplicationInfo flags (specifically FLAG_STOPPED)
      * for the user-selected harmless test packages.
      */

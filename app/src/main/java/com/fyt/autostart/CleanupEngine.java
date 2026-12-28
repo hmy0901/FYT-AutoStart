@@ -148,6 +148,9 @@ public final class CleanupEngine {
         if (status == CleanupMode.BackendStatus.OEM_SCOPE_UNSAFE) {
             return CleanupMode.CleanupItemStatus.OEM_SCOPE_UNSAFE;
         }
+        if (status == CleanupMode.BackendStatus.SELF_PRESERVATION_UNVERIFIED) {
+            return CleanupMode.CleanupItemStatus.SELF_PRESERVATION_UNVERIFIED;
+        }
         return CleanupMode.CleanupItemStatus.UNSUPPORTED;
     }
 }

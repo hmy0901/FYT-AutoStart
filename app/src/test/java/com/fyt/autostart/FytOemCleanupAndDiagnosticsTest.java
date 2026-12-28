@@ -172,7 +172,7 @@ public class FytOemCleanupAndDiagnosticsTest {
                 "cln-1-1700000020000", 1700000020000L, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
                 CleanupMode.NATIVE_BG, CleanupMode.NATIVE_BG, CleanupMode.ACTION_KIND_BG_RECLAIM,
                 CleanupMode.EFFECT_PROCESS_RECLAIM, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS,
-                CleanupMode.BackendStatus.AVAILABLE, 2, 120, 2, 0, 0, 0, 2, 0,
+                CleanupMode.BackendStatus.AVAILABLE, 2, 120, 2, 0, 0, 0, 0, 2, 0,
                 false, false, 45L, "RECENTS=0, PROCESS=2 unverified", "已送出 2 筆", "限制",
                 Collections.emptyList());
 
@@ -196,5 +196,57 @@ public class FytOemCleanupAndDiagnosticsTest {
         assertTrue(summary.contains("偵測進入 FORCE_STOPPED 旗標"));
         assertTrue(summary.contains("原廠清理曾終止本 App 程序"));
         assertTrue(summary.contains("com.android.systemui"));
+    }
+
+    @Test
+    public void observedSprdUms512RomReportsSelfPreservationUnverifiedAndBlocksOemAutomation() {
+        // Anonymized fixture matching real FYT L6315 / SPRD ums512_1h10 API 29 diagnostics
+        FytOemEnvironmentInspector.OemPackageRecord sysSyuMs =
+                new FytOemEnvironmentInspector.OemPackageRecord("com.syu.ms", "26.0817", 2126081711L, true, false);
+        FytOemEnvironmentInspector.DeviceSignals observedRom =
+                new FytOemEnvironmentInspector.DeviceSignals(
+                        29, "SPRD", "SPRD", "ums512_1h10_Natv", "ums512_1h10", "ums512_1h10",
+                        "ums512_1h10_Natv", "ums512_1h10",
+                        "SPRD/ums512_1h10_Natv/ums512_1h10:10/QP1A.190711.020/47109:user/release-keys",
+                        false, true, Collections.singletonList(sysSyuMs),
+                        Arrays.asList("com.android.launcher3", "ginlemon.flowerfree"));
+
+        FytOemEnvironmentInspector.FytOemAssessment assess =
+                FytOemEnvironmentInspector.evaluate(observedRom);
+        assertTrue(assess.isFytHeadUnitDetected);
+        assertEquals(FytOemEnvironmentInspector.FytRomStatus.SELF_PRESERVATION_UNVERIFIED, assess.status);
+
+        CleanupCapabilityEvaluator.DeviceEnvironment env =
+                new CleanupCapabilityEvaluator.DeviceEnvironment(
+                        29, true, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                        false, false, false, false, false, false, false,
+                        assess.status, assess.romSummary);
+
+        // Explicit FYT_OEM MUST remain blocked because OEM Clear All kills AutoStart itself
+        CleanupCapabilityEvaluator.ResolutionResult fytRes =
+                CleanupCapabilityEvaluator.resolve(CleanupMode.FYT_OEM, env);
+        assertFalse(fytRes.hasRunnableBackend());
+        assertEquals(CleanupMode.BackendStatus.SELF_PRESERVATION_UNVERIFIED, fytRes.status);
+
+        // AUTO falls back safely to NATIVE_BG without attempting unverified Clear All
+        CleanupCapabilityEvaluator.ResolutionResult autoRes =
+                CleanupCapabilityEvaluator.resolve(CleanupMode.AUTO, env);
+        assertTrue(autoRes.hasRunnableBackend());
+        assertEquals(CleanupMode.NATIVE_BG, autoRes.resolvedBackendId);
+    }
+
+    @Test
+    public void recentsUiStructureSnapshotRoundTripsAndCountsAsExportable() {
+        FytCleanupDiagnosticSession s = new FytCleanupDiagnosticSession();
+        s.sessionId = "fytdiag-structure-only";
+        s.stage = FytCleanupDiagnosticSession.STAGE_IDLE;
+        s.recentsUiStructureJson = "{\"status\":\"OK\",\"recentsHostPackage\":\"com.android.launcher3\",\"nodeCount\":12}";
+        assertTrue(s.hasExportableData());
+
+        FytCleanupDiagnosticSession restored = FytCleanupDiagnosticSession.fromJson(s.toJson().toString());
+        assertNotNull(restored);
+        assertTrue(restored.hasExportableData());
+        assertTrue(restored.recentsUiStructureJson.contains("com.android.launcher3"));
+        assertTrue(restored.toReadableSummary().contains("最近任務介面結構掃描"));
     }
 }

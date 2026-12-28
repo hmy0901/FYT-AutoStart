@@ -1,42 +1,46 @@
-# FYT-AutoStart v1.3.0-beta.3（第一階段）UI 小幅擴充與實機視覺驗收報告（UI-VISUAL-QA）
+# FYT-AutoStart v1.3.0-beta.3（第一＋第二階段）UI 增量擴充與實機視覺驗收報告（UI-VISUAL-QA）
 
-> **原則遵循**：依 P1 要求完全保留使用者認可之 `v1.3.0-beta.2` Material 3 Expressive × Android Automotive 設計系統、三目的地結構、色票、字體、間距與車機雙欄布局，**僅針對「FYT 原廠清理模式狀態顯示」與「FYT 原廠清理診斷」進行最小必要擴充**。
-> **誠實狀態聲明**：所有截圖均於 Android 10（API 29）AOSP 軟體模擬器（`yuanav_api29_aosp`）實拍並人工逐張檢視。`beta.2` 原有 20 張基準截圖全數保留於 `reports/screenshots/beta.2/`；本階段新增／變更畫面實拍置於 `reports/screenshots/beta.3/`。**FYT L6315 實體車機、Galaxy S25 Ultra（Android 17）與 Tab S9 仍待實機視覺驗收（UNVERIFIED）。**
-
----
-
-## 1. 本階段最小必要 UI 變動清單
-
-| 位置 | 變動內容 | 設計原則確認 |
-|---|---|---|
-| **啟動管理 → 清理卡片**（`fragment_launch_manager.xml`） | 原生背景回收模式改用非誤導性資訊圖示與誠實兩行文字（「僅快取回收／不會移除最近任務卡片，結果未驗證」）；「最近一次清理」分列後端、任務移除確認數、程序回收確認數與未驗證數；底列單行雙鈕並列「查看啟動診斷」與「FYT 原廠診斷」（遇未完成診斷自動改顯「繼續 FYT 診斷」）。 | 維持與 `beta.2` 相同卡片結構與高度，不增加長篇說明、不改動其他卡片或導覽。 |
-| **清理詳細設定抽屜**（`dialog_cleanup_detail.xml`） | 於模式清單新增「FYT 原廠清理（依裝置支援）」項目，未驗證時明確呈現 `[待實車診斷]` / `[非 FYT 裝置]` 並將單選框設為 `enabled=false`（不可選），下方提供「開啟 FYT 原廠清理診斷」按鈕。 | 避免呈現看似可用卻永遠失敗的假控制項。 |
-| **FYT 原廠清理診斷抽屜**（`dialog_fyt_diagnostics.xml`，新增） | 沿用相同 Material 3 圓角 BottomSheet（含拖曳條與強制展開），採 4 步驟精簡操作（選取 2–3 個無害 App 開始紀錄 → 手動原廠清理後完成後測 → 同條件 App 對照 → 檢視／匯出 JSON 與繁中摘要／清除）。 | 支援車機橫屏短高度與手機直屏捲動，觸控目標 ≥ 48dp。 |
-| **設定 → 關於與診斷匯出**（`fragment_settings.xml`） | 於原卡片底部增加單顆次要描邊鈕「開啟 FYT 原廠清理診斷（實車對照）」。 | 零新增卡片、不影響既有雙欄平衡。 |
+> **原則遵循**：依 P1 要求完全保留使用者認可之 `v1.3.0-beta.2` Material 3 Expressive × Android Automotive 設計系統、三目的地結構、色票、字體、間距與車機雙欄布局，僅針對第一／二階段必要安全與診斷功能做最小增量擴充，**絕不重新設計既定介面**。
+> **誠實狀態聲明**：所有截圖均於 Android 10（API 29）AOSP 軟體模擬器（`yuanav_api29_aosp`）實拍並人工逐張檢視。`beta.2` 原有 20 張基準截圖全數保留於 `reports/screenshots/beta.2/`；`beta.3` 第一階段（11 張）與第二階段新增／變更畫面（6 張）實拍均置於 `reports/screenshots/beta.3/`（合計 17 張）。**FYT L6315 實體車機、Galaxy S25 Ultra（Android 17）與 Tab S9 仍待實機視覺驗收（UNVERIFIED）。**
 
 ---
 
-## 2. 本階段實拍截圖驗收矩陣（`reports/screenshots/beta.3/`，共 11 張）
+## 1. 增量 UI 變動清單（第一階段 + 第二階段）
+
+| 階段 | 位置 | 變動內容 | 設計原則確認 |
+|---|---|---|---|
+| **第一階段** | **啟動管理 → 清理卡片**（`fragment_launch_manager.xml`） | 原生背景回收改用資訊圖示與誠實兩行文字；「最近一次清理」分列任務移除／程序回收／stopped 轉變／未驗證數；底列同高度雙鈕並列「查看啟動診斷」與「FYT 原廠診斷」。 | 與 `beta.2` 相同卡片結構與高度，無視覺退化。 |
+| **第一階段** | **清理詳細設定抽屜**（`dialog_cleanup_detail.xml`） | 新增「FYT 原廠清理（依裝置支援）」，未驗證或自身保護未證實時停用不可選並提供診斷入口。 | 避免呈現假可用開關。 |
+| **第一階段** | **FYT 原廠清理診斷抽屜**（`dialog_fyt_diagnostics.xml`） | 沿用 Material 3 BottomSheet，提供 4 步驟引導與 JSON／繁中摘要匯出。 | 支援車機橫屏短高度與手機直屏捲動，觸控目標 ≥ 48dp。 |
+| **第一階段** | **設定 → 關於與診斷匯出**（`fragment_settings.xml`） | 卡片底部增設單顆次要描邊鈕「開啟 FYT 原廠清理診斷（實車對照）」。 | 零新增卡片、不破壞雙欄平衡。 |
+| **第二階段** | **啟動管理 → 狀態卡片**（`fragment_launch_manager.xml`） | 新增預設 `gone` 之精簡警告卡片 `cardCheckpointRecovery`（僅在偵測到上次序列因程序意外終止而中斷時出現），呈現中斷階段與剩餘項數，並提供「略過清理，繼續剩餘」與「忽略」雙鈕。 | 平常完全不占空間；出現時採既有 tonal warning 樣式，深淺雙主題與 `fontScale=1.15` 皆清晰無裁切。 |
+| **第二階段** | **FYT 原廠清理診斷抽屜**（`dialog_fyt_diagnostics.xml`） | 於步驟 3 與步驟 4 之間新增「免電腦唯讀檢視｜掃描原廠最近任務結構（第二階段）」區塊、即時連線／掃描狀態文字與操作按鈕（未啟用獨立無障礙時顯示引導開啟按鈕）。 | 維持單一捲動抽屜結構，免電腦即可安全取得最近任務 UI 結構。 |
+
+---
+
+## 2. 第二階段實拍截圖驗收矩陣（`reports/screenshots/beta.3/p2-*.png`，共 6 張）
 
 | 截圖檔名 | 裝置 / 視窗 (px) | 密度 / 可用 dp | 主題 | fontScale | 人工視覺檢視結論 |
 |---|---|---|---|---|---|
-| `api29-car-1024x600-dark-launch.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：保留 `beta.2` 雙欄布局；清理卡片誠實顯示非綠燈「僅快取回收」與實測分項摘要（任務移除確認 0・程序回收確認 0・未驗證 1） |
-| `api29-car-1024x600-dark-cleanup-sheet.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：`FYT 原廠清理（依裝置支援）` 單選圓圈正確灰階停用、狀態說明清晰，下方「開啟 FYT 原廠清理診斷」按鈕比例協調 |
-| `api29-car-1024x600-dark-fyt-diag-sheet.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：全新 FYT 診斷抽屜完整展開，狀態卡、安全提醒、步驟 1/2 層次清楚，未開始前步驟 2 正確停用 |
-| `api29-car-1024x600-light-fyt-diag-sheet.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 淺色 | `1.0` | **PASS**：淺色主題高對比、無縫底色與深色系統導覽列按鈕皆維持 `beta.2` 水準 |
-| `api29-car-1024x600-dark-settings.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：版本標籤正確顯示 `v1.3.0-beta.2.diag.1-debug`，雙欄無變形 |
-| `api29-car-1024x600-dark-settings-scrolled.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：捲動後「權限中心」與「關於與診斷匯出（versionCode 9）」版面整潔無裁切 |
-| `api29-car-800x480-dark-launch.png` | API 29 小車機 `800×480` | `160dpi` / `800×480dp` | 深色 | `1.0` | **PASS**：小螢幕雙欄無重疊或斷裂，啟動清單與清理卡均可正常捲動 |
-| `api29-phone-360dp-light-launch.png` | API 29 手機 `720×1560` | `320dpi` / `360×780dp` | 淺色 | `1.0` | **PASS**：手機直向底部導覽列與單欄卡片維持 `beta.2` 視覺品質 |
-| `api29-phone-360dp-light-fyt-diag-sheet.png` | API 29 手機 `720×1560` | `320dpi` / `360×780dp` | 淺色 | `1.0` | **PASS**：手機窄螢幕下 FYT 診斷抽屜按鈕與步驟文字完整呈現，無溢出 |
-| `api29-phone-360dp-light-font13.png` | API 29 手機 `720×1560` | `320dpi` / `360×780dp` | 淺色 | `1.3` | **PASS**：系統大字體 1.3× 零重疊、按鈕與底部導覽穩定 |
-| `api29-signed-candidate-launch.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 淺色（跟隨系統） | `1.0` | **PASS**：原簽章正式包 `com.fyt.autostart` 自 `v1.3.0-beta.2` (code 8) 免解除安裝原地覆蓋升級至 `v1.3.0-beta.2.diag.1` (code 9) 後正常啟動，NavigationRail 高亮正確 |
+| `p2-signed-diag2-upgraded-launch.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 淺色（系統預設） | `1.0` | **PASS**：原簽章正式包 `com.fyt.autostart` 自 `v1.3.0-beta.2.diag.1` (code 9) 免解除安裝原地覆蓋升級至 `v1.3.0-beta.2.diag.2` (code 10) 後正常啟動；清理卡片誠實呈現「僅系統快取回收／不會移除最近任務卡片，不等效車機原廠清理」，無檢查點中斷時恢復卡片保持隱藏 |
+| `p2-car-1024x600-dark-checkpoint-banner.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：左欄 4 項清單（含 Morphe 相簿重建任務與媒體鍵）與右欄檢查點恢復卡片比例平衡；修正文案後清楚呈現「偵測到上次啟動序列於『清理進行中』階段中斷（尚餘 4/4 項）…」，雙鈕無裁切 |
+| `p2-car-1024x600-light-checkpoint-banner.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 淺色 | `1.0` | **PASS**：淺色主題警告底色與深色字體高對比、按鈕圓角與邊界整潔 |
+| `p2-car-1024x600-dark-fyt-diag-recents-scan.png` | API 29 車機 `1024×600` | `160dpi` / `1024×600dp` | 深色 | `1.0` | **PASS**：FYT 診斷抽屜捲動後完整顯示「免電腦唯讀檢視｜掃描原廠最近任務結構（第二階段）」說明、無障礙狀態與按鈕，緊鄰步驟 3 與步驟 4 層次清晰 |
+| `p2-phone-360dp-light-fs115-checkpoint-banner.png` | API 29 手機 `720×1560` | `320dpi` / `360×780dp` | 淺色 | `1.15` | **PASS**：手機窄寬度搭配系統大字體 `1.15×` 時，檢查點卡片雙鈕自動換行置中、觸控高度充足，零重疊零溢出 |
+| `p2-phone-360dp-dark-fyt-diag-recents-scan.png` | API 29 手機 `720×1560` | `320dpi` / `360×780dp` | 深色 | `1.0` | **PASS**：手機直向深色診斷抽屜完整呈現步驟 3、最近任務結構唯讀掃描與步驟 4 匯出／清除操作，間距一致 |
 
 ---
 
-## 3. 本階段視覺檢視發現並修正之項目
+## 3. 第一階段基準截圖保留清單（`reports/screenshots/beta.3/api29-*.png`，共 11 張）
 
-| 發現問題 | 根因與修正 | 複驗狀態 |
-|---|---|---|
-| 主題切換觸發 Activity 重建時，左側 `NavigationRail` 偶爾還原回前一個分頁的膠囊高亮 | 於 `MainActivity.onRestoreInstanceState()` 補上 `syncingNavSelection` 保護下之 `bottomNavigation` / `navigationRail` 選取 ID 同步 | 已於重建編譯後通過 46 項單元測試、Lint 與 `api29-signed-candidate-launch.png` 複驗，Logcat 零崩潰零 `WindowLeaked` |
-| `CleanupResult.toUiEvidenceLine()` 原帶冗長後端全名造成小寬度右欄換行較多 | 精簡後端簡稱（如「原生背景回收｜任務移除確認 0・程序回收確認 0・未驗證 1」），維持完整分項誠實資訊同時更易於車機一眼辨讀 | 已於單元測試 `CleanupOutcomeVerificationTest` 與重建後驗證通過 |
+第一階段實拍之 11 張基準截圖（含 `1024×600` 深淺主題、`800×480` 小車機、`360dp` 手機 `fontScale 1.3×`、清理詳細設定抽屜、設定頁與 `beta.2 → diag.1` 升級截圖）全數保留於 `reports/screenshots/beta.3/`，作為回歸基準；`beta.2` 原有 20 張截圖保留於 `reports/screenshots/beta.2/`。
+
+---
+
+## 4. 實機截圖檢視發現並立即修正之項目
+
+| 階段 | 發現問題 | 根因與修正 | 複驗狀態 |
+|---|---|---|---|
+| **第一階段** | 主題切換重建時 `NavigationRail` 選取膠囊偶爾未同步 | 於 `MainActivity.onRestoreInstanceState()` 補上 `syncingNavSelection` 保護下之雙導覽選取重同步 | 已複驗 PASS |
+| **第一階段** | `CleanupResult.toUiEvidenceLine()` 簡稱優化 | 精簡後端名稱以減少車機右欄換行 | 已複驗 PASS |
+| **第二階段** | 實拍 `p2-car-1024x600-dark-checkpoint-banner.png` 發現檢查點警告文字出現重複字樣（`「清理進行中遭中斷」遭中斷`） | 調整 `LaunchSequenceCheckpoint.getStateLabel()` 去除多餘「遭中斷」後綴，並改為「於『清理進行中』階段中斷」 | 已重編 60 項測試、重包 `diag.2` 並重新實拍 `p2-car-1024x600-dark/light-checkpoint-banner.png` 與 `p2-phone-360dp-light-fs115-checkpoint-banner.png` 複驗通過；Logcat `ZERO_CRASHES_AND_ZERO_LEAKS` |

@@ -69,10 +69,14 @@ public final class BackgroundCleanupPolicy {
             "com.google.android.webview",
             "com.google.android.tts",
             "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.googleassistant",
+            "com.google.android.verifier",
             "com.google.android.projection.gearhead",
             "com.google.android.carassistant",
             "com.google.android.packageinstaller",
             "com.google.android.permissioncontroller",
+            "com.fyt.darkmode",
+            "com.fvsm.camera",
             "moe.shizuku.privileged.api"
     ));
 
@@ -84,6 +88,7 @@ public final class BackgroundCleanupPolicy {
             "com.syu.",
             "com.sprd.",
             "com.unisoc.",
+            "com.fvsm.",
             "com.android.",
             "com.google.android.inputmethod.",
             "com.google.android.ext.",
@@ -111,7 +116,7 @@ public final class BackgroundCleanupPolicy {
     );
 
     /**
-     * Dot-separated package segments indicating head-unit hardware, ADAS, audio, or system services.
+     * Dot-separated package segments indicating head-unit hardware, ADAS, audio, security, or system services.
      */
     private static final Set<String> CRITICAL_SEGMENTS = new HashSet<>(Arrays.asList(
             "syu",
@@ -119,6 +124,7 @@ public final class BackgroundCleanupPolicy {
             "canbus",
             "backcar",
             "rearcam",
+            "camera",
             "reverse",
             "reversecam",
             "avm",
@@ -147,10 +153,22 @@ public final class BackgroundCleanupPolicy {
             "keyguard",
             "telecom",
             "telephony",
+            "dialer",
+            "incallui",
+            "messaging",
+            "mms",
             "inputmethod",
             "ime",
             "accessibility",
             "deviceadmin",
+            "verifier",
+            "packageverifier",
+            "firewall",
+            "antivirus",
+            "googleassistant",
+            "voiceassistant",
+            "carassistant",
+            "darkmode",
             "dsp",
             "frontvideo",
             "backvideo"
@@ -860,9 +878,9 @@ public final class BackgroundCleanupPolicy {
                 "系統常駐（FLAG_PERSISTENT）、未知系統／特權服務",
                 "所有已安裝之系統桌面（Home Launcher）與 SystemUI",
                 "已啟用之輸入法（IME）、無障礙服務與裝置管理員",
-                "Google Play 服務（GMS / GSF）、WebView、語音助理核心",
-                "FYT / SYU / UIS7862 原廠服務（com.syu.*、com.fyt.*、com.sprd.*、com.unisoc.*）",
-                "CAN Bus、倒車影像、環景 AVM、行車紀錄 DVR、ADAS、胎壓 TPMS、方控、藍牙電話、收音機與 DSP 音訊服務",
+                "Google Play 服務（GMS / GSF）、套件驗證器（verifier）、WebView、Google 語音助理核心",
+                "FYT / SYU / UIS7862 原廠服務（com.syu.*、com.fyt.*、com.fyt.darkmode、com.sprd.*、com.unisoc.*）",
+                "CAN Bus、倒車影像、車載攝影機（camera / com.fvsm.*）、環景 AVM、行車紀錄 DVR、ADAS、胎壓 TPMS、方控、藍牙電話、收音機與 DSP 音訊服務",
                 "目前正在前景使用中之應用程式（具使用情況存取權限時）"
         );
     }

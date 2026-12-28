@@ -56,4 +56,39 @@ public class RecentsNodeMatcherTest {
         assertFalse(RecentsCleanupAccessibilityService.isClearAllButtonText("Google 相簿"));
         assertFalse(RecentsCleanupAccessibilityService.isClearAllButtonText("Spotify"));
     }
+
+    @Test
+    public void blocksGlobalClearAllByViewIdAndChineseVariants() {
+        assertTrue(RecentsCleanupAccessibilityService.isGlobalClearAllControl(
+                "", "com.android.launcher3:id/clear_all"));
+        assertTrue(RecentsCleanupAccessibilityService.isGlobalClearAllControl(
+                "", "com.android.systemui:id/clear_all_button"));
+        assertTrue(RecentsCleanupAccessibilityService.isGlobalClearAllControl(
+                "全部清除", "com.android.launcher3:id/action_btn"));
+        assertTrue(RecentsCleanupAccessibilityService.isGlobalClearAllControl(
+                "一鍵清理", ""));
+        assertFalse(RecentsCleanupAccessibilityService.isGlobalClearAllControl(
+                "Photos", "com.android.launcher3:id/task_view"));
+    }
+
+    @Test
+    public void diagnosticRoleClassifierNeverLeaksPrivateScreenText() {
+        Map<String, String> uniqueLabels = new HashMap<>();
+        uniqueLabels.put("photos", AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE);
+        uniqueLabels.put("metrolist", "com.metrolist.music");
+
+        assertEquals("<CLEAR_ALL_CONTROL_BLOCKED>",
+                RecentsCleanupAccessibilityService.classifyDiagnosticSemanticRole(
+                        "全部清除", "com.android.launcher3:id/clear_all", uniqueLabels));
+        assertEquals("<APP_CARD:" + AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE + ">",
+                RecentsCleanupAccessibilityService.classifyDiagnosticSemanticRole(
+                        "Photos", "com.android.launcher3:id/task_view", uniqueLabels));
+
+        String sensitive = "銀行密碼 123456 私人訊息";
+        String classified = RecentsCleanupAccessibilityService.classifyDiagnosticSemanticRole(
+                sensitive, "com.android.launcher3:id/snapshot_text", uniqueLabels);
+        assertEquals("<TEXT_REDACTED:len=" + sensitive.length() + ">", classified);
+        assertFalse(classified.contains("銀行"));
+        assertFalse(classified.contains("123456"));
+    }
 }

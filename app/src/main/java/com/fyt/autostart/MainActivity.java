@@ -388,6 +388,26 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         Toast.makeText(this, "已送出取消指令", Toast.LENGTH_SHORT).show();
     }
 
+    public void resumeInterruptedCheckpoint() {
+        cancelAutoLaunchCountdown();
+        Intent resumeIntent = new Intent(this, SequentialLaunchService.class);
+        resumeIntent.setAction(SequentialLaunchService.ACTION_RESUME_CHECKPOINT);
+        ContextCompat.startForegroundService(this, resumeIntent);
+        Toast.makeText(this, "已略過清理，繼續執行剩餘啟動項目", Toast.LENGTH_SHORT).show();
+    }
+
+    public void dismissInterruptedCheckpoint() {
+        cancelAutoLaunchCountdown();
+        LaunchSequenceCheckpoint.clearSync(this);
+        Intent dismissIntent = new Intent(this, SequentialLaunchService.class);
+        dismissIntent.setAction(SequentialLaunchService.ACTION_DISMISS_CHECKPOINT);
+        ContextCompat.startForegroundService(this, dismissIntent);
+        if (launchFragment != null) {
+            launchFragment.refreshDynamicState();
+        }
+        Toast.makeText(this, "已清除中斷的序列檢查點", Toast.LENGTH_SHORT).show();
+    }
+
     private void maybeStartAutoLaunchCountdown() {
         List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
         if (!PrefsManager.isAutoStartEnabled(this) || queue.isEmpty()) {
@@ -453,7 +473,41 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         String theme = intent.getStringExtra("debug_theme");
         intent.removeExtra("debug_theme");
         String sheet = intent.getStringExtra("debug_open_sheet");
-        intent.removeExtra("debug_open_sheet");
+        boolean seedCheckpoint = intent.getBooleanExtra("debug_seed_interrupted_checkpoint", false);
+        intent.removeExtra("debug_seed_interrupted_checkpoint");
+        boolean clearCheckpoint = intent.getBooleanExtra("debug_clear_checkpoint", false);
+        intent.removeExtra("debug_clear_checkpoint");
+
+        if (clearCheckpoint) {
+            LaunchSequenceCheckpoint.clearSync(this);
+            if (launchFragment != null) launchFragment.refreshDynamicState();
+        } else if (seedCheckpoint) {
+            List<LaunchItem> q = PrefsManager.getLaunchQueue(this);
+            if (!q.isEmpty()) {
+                long now = System.currentTimeMillis();
+                LaunchSequenceCheckpoint.Checkpoint sample = new LaunchSequenceCheckpoint.Checkpoint(
+                        "debug-cp-qa",
+                        LaunchSequenceCoordinator.SOURCE_COLD_BOOT,
+                        LaunchSequenceCheckpoint.readDeviceBootCount(this),
+                        LaunchSequenceCheckpoint.computeQueueFingerprint(q),
+                        q.size(),
+                        LaunchSequenceCheckpoint.State.CLEANUP_IN_PROGRESS,
+                        0,
+                        0,
+                        true,
+                        CleanupMode.RECENTS_A11Y,
+                        "IN_PROGRESS",
+                        999999,
+                        now - 5000L,
+                        now - 3000L,
+                        now + 600_000L,
+                        false,
+                        false,
+                        "debug_qa_seeded_interruption");
+                LaunchSequenceCheckpoint.saveSync(this, sample);
+                if (launchFragment != null) launchFragment.refreshDynamicState();
+            }
+        }
 
         if (theme != null && !theme.isEmpty()) {
             String normalized = PrefsManager.normalizeThemeMode(theme);
@@ -466,6 +520,7 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
                 return;
             }
         }
+        intent.removeExtra("debug_open_sheet");
         if (dest >= DEST_LAUNCH && dest <= DEST_SETTINGS) {
             selectDestination(dest);
         }

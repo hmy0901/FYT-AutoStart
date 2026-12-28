@@ -71,6 +71,7 @@ public class CleanupOutcomeVerificationTest {
                 3, 10, 3,
                 0, // confirmedTaskRemovedCount (RECENTS)
                 1, // confirmedProcessGoneCount (PROCESS)
+                0, // confirmedStoppedFlagCount (FLAG_STOPPED)
                 1, // restartedProcessCount
                 1, // unverifiedCount
                 0,
@@ -156,5 +157,52 @@ public class CleanupOutcomeVerificationTest {
                         FytOemEnvironmentInspector.FytRomStatus.OEM_INTERFACE_NOT_VERIFIED, "FYT");
         assertFalse(CleanupCapabilityEvaluator.resolve(parsed.snapshot.preLaunchCleanupMode, unverifiedFyt)
                 .hasRunnableBackend());
+    }
+
+    @Test
+    public void fourClassEvidenceSeparatesRecentsProcessStoppedFlagAndDeduplicatesConfirmedPackages() {
+        CleanupMode.CleanupResult res = new CleanupMode.CleanupResult(
+                "cln-99-1700000099000",
+                1700000099000L,
+                LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
+                CleanupMode.RECENTS_A11Y,
+                CleanupMode.RECENTS_A11Y,
+                CleanupMode.ACTION_KIND_RECENTS_REMOVE,
+                CleanupMode.EFFECT_RECENTS_ONLY,
+                BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS,
+                CleanupMode.BackendStatus.AVAILABLE,
+                2, 50, 2,
+                1, // confirmedTaskRemovedCount
+                0, // confirmedProcessGoneCount
+                1, // confirmedStoppedFlagCount (same package as task removed!)
+                0, // restartedProcessCount
+                1, // unverifiedCount
+                0,
+                false, false, 1800L,
+                "ownPid=7438->7438",
+                "已移除 1 張卡片，1 個進入 FLAG_STOPPED",
+                "逐張移除卡片，絕不點全部清除",
+                Arrays.asList(
+                        new CleanupMode.CleanupItemResult("com.metrolist.music",
+                                CleanupMode.CleanupItemStatus.TASK_REMOVED_CONFIRMED, "card_removed"),
+                        new CleanupMode.CleanupItemResult("com.metrolist.music",
+                                CleanupMode.CleanupItemStatus.STOPPED_FLAG_TRANSITION_CONFIRMED, "flag_stopped_false_to_true"),
+                        new CleanupMode.CleanupItemResult("tw.com.ainvest.outpack",
+                                CleanupMode.CleanupItemStatus.REQUEST_SENT_UNVERIFIED, "still_visible")
+                ));
+
+        assertEquals(1, res.confirmedTaskRemovedCount);
+        assertEquals(0, res.confirmedProcessGoneCount);
+        assertEquals(1, res.confirmedStoppedFlagCount);
+        // Same package confirmed by both RECENTS and FLAG_STOPPED must NOT double-count confirmedCount!
+        assertEquals(1, res.confirmedCount);
+        assertTrue(res.toCompactSummary().contains("stopped轉變=1"));
+        assertTrue(res.toUiEvidenceLine().contains("stopped轉變 1"));
+
+        CleanupMode.CleanupResult restored = CleanupMode.CleanupResult.fromJson(res.toJson().toString());
+        assertNotNull(restored);
+        assertEquals(1, restored.confirmedStoppedFlagCount);
+        assertEquals(1, restored.confirmedCount);
+        assertEquals(CleanupMode.CleanupItemStatus.STOPPED_FLAG_TRANSITION_CONFIRMED, restored.items.get(1).status);
     }
 }

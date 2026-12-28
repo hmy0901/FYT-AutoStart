@@ -1,91 +1,72 @@
-# FYT 原廠一鍵清理機制研究與公開介面矩陣（FYT-OEM-CLEANUP-RESEARCH）
+# FYT 原廠一鍵清理機制研究與公開介面矩陣（第二階段：整合實車證據）
 
-> **研究日期**：2026-12-28｜**開發基準**：`v1.3.0-beta.2`（`bd81f11`，`versionCode = 8`）→ `dev/v1.3.0-beta.3`
-> **誠實證據聲明**：本機開發環境目前**沒有連接實體 FYT L6315 / UIS7862 車機**，亦**未取得使用者車機之原廠 ROM 資訊、原廠清理 APK 或前後對照日誌**。本報告嚴格區分「Android 官方規格已確認事實」、「公開社群線索（未驗證，禁止盲目調用）」與「待實車診斷之未知項目」，**所有缺乏實機證據的欄位均誠實標示為「未知」**，絕不臆測或捏造原廠廣播／元件。
+> **更新日期**：2026-12-28｜**研究階段**：第二階段（依實車會話 `fytdiag-1798440212263` 證據更新）
+> **誠實證據聲明**：本報告整合使用者於實體 **FYT L6315 / UIS7862（Android 10）** 車機執行 `v1.3.0-beta.2.diag.1` 所取得之單一診斷會話（`FYT-OEM-Diag-20261228-1444.json` 與 `FYT-OEM-Diag-20261228-1445.txt`，兩者屬**同一會話，非兩個獨立樣本**）。目前尚未取得該車機之唯讀原廠 APK（`com.android.launcher3`、`com.android.systemui`、`com.syu.ms`）或 ADB 系統任務／PID 快照，所有未經第一手驗證之欄位一律維持填寫「**未知**」，不猜測廣播名稱、不繞過系統權限。
 
 ---
 
-## 1. 問題回顧與三種清理成效的獨立定義
+## 1. 實體車機已確認環境與 ROM 識別（會話 `fytdiag-1798440212263`）
 
-### 1.1 使用者實車回報摘要
-- **目標裝置**：FYT L6315 / UIS7862 Android 10（API 29）實體車機。
-- **已觀察現象**：
-  1. 車機原廠「一鍵清理後台」按鈕手動操作有效。
-  2. `FYT-AutoStart v1.3.0-beta.2` 於同台車機執行清理後台**未成功**：最近使用的 App 卡片沒有消失，背景程序也沒有停止。
-  3. 目前**尚未取得**：實測時使用的清理模式與授權狀態、具體原廠 ROM 版本／建置指紋、原廠一鍵清理按鈕所屬套件與元件名稱、普通測試 App 的清理前後 PID 與任務證據。
-- **根本研究問題**：原廠一鍵清理實際做了什麼（RECENTS / PROCESS / FORCE_STOP）？其操作是否由特權／系統 UID 執行？是否存在合法允許一般第三方 App 調用的公開介面，或受限於權限／保護策略而無法安全重現？
-
-### 1.2 三種清理成效（必須分開記錄、不得互推）
-
-| 成效類別 | 定義與必要前後證據 | 不可混淆之誤判 |
+| 欄位 | 實車一致值（JSON / TXT 交叉核對） | 解讀與安全注意事項 |
 |---|---|---|
-| **RECENTS（最近任務卡片移除）** | 系統最近任務列表中的特定一般 App 卡片於清理前存在、清理後移除（需前後任務清單／畫面證據） | 不等於背景程序已終止；亦不等於使用 `FLAG_ACTIVITY_NEW_TASK \| FLAG_ACTIVITY_CLEAR_TASK` 重建單一任務或返回桌面 |
-| **PROCESS（背景程序終止／回收）** | 特定無害普通測試 App 於清理前有明確執行中 PID／程序事件，清理後 PID 消失（若隨後自動重啟為新 PID，須另行標記為 `PROCESS_RESTARTED`，不得計為持久終止） | 不可因卡片消失、API 未拋出例外、或清理前本來就沒有 PID 而宣稱已終止程序 |
-| **FORCE_STOP（強制停止狀態）** | 套件進入 Android 系統 `stopped` 狀態（停用服務、排程、廣播接收，直到使用者再次啟動），須由系統狀態證據（如 `dumpsys package` 的 `stopped=true`）證實 | 不可由卡片消失或單次 `pidof` 為空推論已強制停止 |
+| 診斷 App 版本 | `1.3.0-beta.2.diag.1`（`versionCode = 9`，`com.fyt.autostart`） | 2026-12-28 14:43:32 開始，14:43:59 完成原廠階段 |
+| Android / API / 安全修補 | Android `10` / API `29` / patch `2020-02-05` | 標準 API 29 沙箱邊界 |
+| 製造商 / 品牌 / 硬體平台 | `sprd` / `SPRD` / `ums512_1h10_Natv`（`device/board/hw = ums512_1h10`） | Unisoc UMS512（UIS7862）車機平台 |
+| ABI | `arm64-v8a`, `armeabi-v7a`, `armeabi` | 64/32 位元混合支援 |
+| Fingerprint（去識別） | `SPRD/ums512_1h10_Natv/ums512_1h10:10/QP1A.190711.020/47109:user/release-keys` | **不可**僅因 fingerprint 或型號相符就宣告支援未驗證之 OEM 介面 |
+| 平台偵測旗標 | `hasAutomotiveFeature = false`、`hasSystemSyuMs = true` | 證實**不可**以 `FEATURE_AUTOMOTIVE` 判斷是否為車機；`com.syu.ms` v`26.0817`（code `2126081711`）為系統 App |
+| 偵測 Home 桌面（8 項） | `com.android.launcher101/13/51/52/6/61`、`com.android.settings`、`ginlemon.flowerfree` | 使用者實際互動之桌面為 `ginlemon.flowerfree`（Smart Launcher v6.6）；上述皆受 Home 保護不可清理 |
+| 使用者實際啟動清單與相簿 | 清單共 4 項，含 `tw.com.ainvest.outpack`、`com.metrolist.music`、**`app.morphe.android.apps.photos`**（第 4 項非 App 動作，型別未輸出故不推定） | **關鍵基準修正**：車機實際相簿為 `app.morphe.android.apps.photos`，非僅原版 `com.google.android.apps.photos`；保留通用 LaunchItem 支援，不硬編碼 |
+| 當時授權與模式 | `cleanupMode=auto`、`scope=all_user_apps`、`wait=2s`、`excluded=0`、`UsageAccess=true`、`RecentsA11y=false/false`、`AssistA11y=false`、`Shizuku=false/false/false` | **重要**：本次測試僅涵蓋 `auto -> native_bg`，**並未測試 `recents_a11y` 或 `shizuku`** |
 
 ---
 
-## 2. 可信來源查核紀錄
+## 2. 實車對照證據分析（原廠 A 組 vs AutoStart B 組）
 
-依研究優先序檢查下列來源（均為唯讀查核）：
+### 2.1 四類獨立證據對照表（嚴格區分來源，不互相冒充）
 
-| 序號 | 來源與版本／路徑 | 查核所得事實 | 證據限制 |
+| 證據維度 | 原廠 A 組（最近任務畫面內「全部清除」鈕） | AutoStart B 組（`auto` → `native_bg`） | 嚴謹技術判讀 |
 |---|---|---|---|
-| 1 | 本專案 `v1.3.0-beta.2`（`bd81f11`）程式碼與報告：`reports/CLEANUP-CAPABILITY.zh-TW.md`、`IMPLEMENTATION.zh-TW.md`、`VEHICLE-TEST.zh-TW.md` | 確認 `auto` 模式在 API 29 一律解析為 `native_bg`（`ActivityManager.killBackgroundProcesses()`）；`recents_a11y` 於 API 29 AOSP 模擬器因無法讀取最近任務節點而 Fail-Closed 回報 `UNVERIFIED_ON_PLATFORM`；車機自動序列禁止搶前景 UI。 | 僅有 API 29 AOSP 模擬器資料，無實體 FYT L6315 資料。 |
-| 2 | 同工作區使用者授權車機專案（唯讀）：`/data/Antigravity/YuaLauncher/docs/research/FYT_COMPATIBILITY.zh-TW.md` | 記錄 FYT 常見系統套件（`com.syu.ms`、`com.syu.canbus`、`com.android.launcher66`、`com.syu.carlauncher`、`com.fyt.launcher`、`com.syu.radio`、`com.syu.music`、`com.syu.bt`），並確認標準 Android 10 與多數 FYT 未對一般第三方 APK 暴露可靠的 CAN Bus 行駛／排檔／倒車狀態介面。 | 該專案亦明載尚未於使用者實體 FYT 車機驗證（`UNVERIFIED`），未含原廠清理按鈕實作資料或 OEM APK。 |
-| 3 | Android 官方文件：`ActivityManager.killBackgroundProcesses()`、`Manifest.permission.FORCE_STOP_PACKAGES`、`Manifest.permission.GET_TASKS`、`AccessibilityService.GLOBAL_ACTION_RECENTS` & `getWindows()`、Android 14 行為變更 | 1. `killBackgroundProcesses()` 僅請求系統依記憶體壓力回收「快取／空背景程序」，**絕不會移除最近任務卡片**，也不會終止具 Foreground Service、綁定服務或系統保護優先級的程序，且系統可自動重啟程序。<br>2. `FORCE_STOP_PACKAGES` 與 `removeTask` 屬 `signature\|privileged` 系統特權，一般第三方 UID 無法取得。<br>3. `GET_TASKS` 自 API 21 起廢棄不再對第三方生效。<br>4. Android 14（API 34+）起 `killBackgroundProcesses()` 不論 `targetSdk` 皆僅能作用於自身套件。 | 說明平台權限上限，無法取代實體 FYT ROM 元件查核。 |
-| 4 | 公開車機開發社群線索（XDA Developers / FYT UIS7862 討論，2020–2025） | FYT/UIS7862 常見架構以 `com.syu.ms`（具 `android.uid.system` 或系統簽章）管理 MCU、ACC 休眠清背景與白名單（如 `assets/property/` 內 `unkill_app.txt`／`protected_app.txt` 等），桌面／SystemUI（如 `com.android.launcher66`、`com.android.systemui`）常以系統簽章權限實作一鍵加速／清理。**社群帖文中曾提及的各式廣播字串因廠商／韌體版本差異極大，未經本機 ROM 驗證，一律禁止猜測調用。** | 非使用者這台 L6315 ROM 的第一手證據；**不可直接作為實作依據**。 |
+| **STOPPED 旗標轉變**（`ApplicationInfo.FLAG_STOPPED`，系統實測） | `com.metrolist.music`：`false → true`<br>`tw.com.ainvest.outpack`：`false → true` | `com.metrolist.music`：`false → false`<br>`tw.com.ainvest.outpack`：`false → false` | 原廠「全部清除」使兩支普通測試 App 進入 `FLAG_STOPPED` 狀態，屬**強制停止效果的有力證據**，遠強於快取程序回收；但無法單由旗標判定原廠內部呼叫之具體 API／Binder／元件，亦不能推論全部 App 均被停止。 |
+| **RECENTS 最近任務卡片**（本次為 `USER_OBSERVED`） | 使用者目視：**卡片全部消失** | 使用者目視：**卡片未消失**（系統回報任務移除確認 `0`） | 屬使用者目視證據（非 ADB `dumpsys activity recents` 獨立快照）。`native_bg` 本身不操作最近任務。 |
+| **PROCESS 程序與重開表現** | 使用者目視：**測試 App 重新冷啟動（疑已終止）**（缺外部 PID 快照） | 22 項 `REQUEST_SENT_UNVERIFIED`、209 項排除、耗時 208ms、失敗 0（缺外部 PID 快照） | `backendStatus=AVAILABLE` 且 `failedCount=0` **絕不等於清理目標達成**；B 組對兩支測試 App 未造成 `FLAG_STOPPED` 轉變。 |
+| **FYT-AutoStart 自身存活**（`Process.myPid()` 實測） | PID **`7438 → 8983`**（`diagAppRestartedDuringOemClean=true`，同步持久化前測成功銜接） | 無相同 PID 變化證據 | **核心風險證實**：原廠「全部清除」**確實終止了 `com.fyt.autostart` 自身程序實例**！因缺乏自身 `FLAG_STOPPED` 前後獨立快照，不宣稱已證實自身被 force-stop，亦**絕不可假定它能自動重啟**。 |
+| **前景切換事件**（Usage Access，僅 Activity 生命週期） | `+3211ms com.android.launcher3 RESUMED` → `autostart PAUSED/STOPPED` → `+4703ms ginlemon.flowerfree RESUMED` → `launcher3 PAUSED/STOPPED` → `+7813ms autostart RESUMED` | 不適用 | **`com.android.launcher3`（v1.0 code 1, `sys=true`）是最近任務 UI 第一優先候選**，`ginlemon.flowerfree` 僅為清完退回之桌面。`ACTIVITY_STOPPED` 不等於程序死亡或 `FLAG_STOPPED`，亦無法單由事件確認實際執行清理的元件。 |
+
+### 2.2 實車日誌揭露之保護名單審查發現（Section 1.4 & 5）
+檢視 B 組 `cleanupResult.items` 發現 `native_bg` 曾對下列 3 個套件送出 `REQUEST_SENT_UNVERIFIED`：
+- **`com.google.android.apps.googleassistant`**：Google 語音助理核心元件（應強制保護）。
+- **`com.fvsm.camera`**：車載攝影機／行車紀錄相關套件（原規則僅有 `rearcam`/`dvr`/`dashcam`/`frontvideo`，遺漏 `camera` 與 `com.fvsm.` 前綴，應強制保護）。
+- **`com.google.android.verifier`**：Google 套件安全驗證器（安全核心，應強制保護）。
+- 同時確認車機已安裝 **`com.fyt.darkmode`（v1.2.0, `sys=false`）**（FYT-DarkMode-Switcher）與第三方桌面 **`ginlemon.flowerfree`**，皆須於不可覆寫保護政策與回歸測試中永久保護。
 
 ---
 
-## 3. 為何 `v1.3.0-beta.2` 在 FYT Android 10 車機未達預期（已確認技術根因 vs 未知項）
+## 3. 候選套件、介面與權限研究矩陣（五級驗證分層）
 
-### 3.1 已確認之技術事實（解釋使用者回報現象）
-1. **預設模式（`auto` → `native_bg`）先天不可能移除最近任務卡片**：
-   - 在 Android 10（API 29）上，`beta.2` 的預設模式會走 `NativeBackgroundCleanupBackend`，僅呼叫 `ActivityManager.killBackgroundProcesses(pkg)`。
-   - 此公開 API **完全不呼叫 `removeTask()`**，因此最近使用的 App 卡片**必然 100% 不會消失**。
-2. **`killBackgroundProcesses()` 對仍在活動／有服務／非快取狀態的 App 無效**：
-   - 若目標 App 剛離開不久仍處於 `PREVIOUS` / `SERVICE` / `PERCEPTIBLE` 優先級、持有前景或綁定服務、或被 FYT ROM 白名單保護，`killBackgroundProcesses()` 不會終止它，甚至在回收空程序後由系統重新喚起。
-   - 此外，`beta.2` 在 Android 10 無法觀測他廠 PID，僅回報 `REQUEST_SENT_UNVERIFIED`。
-3. **獨立無障礙最近任務模式（`recents_a11y`）的既有已知限制**：
-   - `beta.2` 預設關閉且於車機自動開機序列禁用（避免搶前景干擾倒車影像）。
-   - 即使使用者手動切換並授權，`beta.2` 僅檢查 `getRootInActiveWindow()` 且僅尋找暴露 `ACTION_DISMISS` 與精確 App 名稱的節點；在 API 29 AOSP 模擬器已實證會 Fail-Closed 回報 `UNVERIFIED_ON_PLATFORM`，而 FYT L6315 原廠最近任務介面節點結構目前未知。
-4. **審計 `beta.2` 程式碼另外檢出 3 項可確認的品質／誠實性缺陷（已納入本階段修正）**：
-   - `ShizukuCleanupBackend`：若目標 App 清理前原本就沒有執行中程序（`pidsBefore` 為空），舊程式仍計入 `confirmedCount++` 並回報 `PROCESS_GONE_CONFIRMED`，且未區分「程序重啟（PID 改變）」與「原 PID 仍存活」。
-   - `RecentsCleanupAccessibilityService`：送出 `ACTION_DISMISS` 後若 `getRootInActiveWindow()` 回傳 `null` 或視窗切換為非最近任務宿主，舊版 `isLabelStillVisibleInRecents()` 回傳 `false`，誤判為 `TASK_REMOVED_CONFIRMED`。
-   - `CleanupMode.CleanupResult`：舊版僅有單一 `confirmedCount`，未將 **RECENTS（已確認移除卡片數）** 與 **PROCESS（已確認回收程序數）** 及 **sessionId / 前後證據** 分開統計與呈現。
+> 五級驗證標記：`L1 靜態上可能`｜`L2 有 OEM 文件／正式公開介面授權`｜`L3 普通 App UID 可合法呼叫`｜`L4 同 ROM 實車實驗有效`｜`L5 可安全用於開機自動序列`（未達皆填「否／未知」）。
 
-### 3.2 尚待實車診斷釐清之關鍵未知項（不得自行補造）
-- 使用者車機的實際 `ro.build.fingerprint`（去識別後）、Android 安全修補等級、FYT ROM 代號／`ro.fyt.*`／`sys.fyt.*` 屬性。
-- 原廠「一鍵清理後台」按鈕位於哪個畫面與哪個套件（例如：系統列／導覽列 `com.android.systemui`、原廠桌面 `com.android.launcher66` / `com.syu.carlauncher` / `com.fyt.launcher`、懸浮球、或獨立工具套件？）。
-- 點擊原廠一鍵清理後，對 2–3 個無害普通測試 App 實際造成的分開結果：RECENTS 卡片是否清除？PROCESS PID 是否消失或重啟？是否進入 `FORCE_STOP`（`stopped=true`）？原廠如何保護自身／導航／音樂／藍牙／倒車／CAN Bus？
-- 該原廠元件是否宣告任何 `exported="true"` 且允許一般第三方 App UID 呼叫的 Intent／Activity／Service／Broadcast，或其僅允許 `android.uid.system` / `signature|privileged` 呼叫？
-- 若必須評估受控的停車手動無障礙輔助：該 FYT ROM 的最近任務畫面與一鍵清理視窗是否對標準 `AccessibilityService` 暴露可辨識之語義節點與 `viewIdResourceName`？
-
----
-
-## 4. 候選清理介面研究矩陣（嚴格證據導向）
-
-> 依規範要求，所有尚未於使用者實車取得第一手證據的欄位均填「未知」，不預填、不猜測、不提前採用未驗證原廠介面。
-
-| 候選介面 | 實際元件與來源 | 允許之呼叫者 | 適用 ROM | 作用／範圍 | 保護策略 | 前後效果證據 | 尚未確認項目 | 是否採用 |
+| 優先級｜候選套件／版本／來源 | 實際元件與線索 | 作用與推估機制 | 所需權限與身分 | 第三方可用性（L1–L5） | 範圍控制與保護策略 | 是否會停止自身 | 可觀測結果（目前證據） | 採用／排除理由 |
 |---|---|---|---|---|---|---|---|---|
-| **FYT 原廠一鍵清理（公開 Intent / Broadcast / Service / Activity）** | **未知**（尚未取得實體車機 `dumpsys` / `logcat` / 合法唯讀原廠 APK 分析；可能位於 `com.android.systemui`、`com.syu.ms`、`com.android.launcher66` 或其他原廠套件，但未經查證不得指定） | **未知**（須於實機檢查 `exported`、permission `protectionLevel`、是否檢查呼叫者 UID/簽章；ADB shell 可呼叫不等於一般 App UID 可呼叫） | **未知**（須記錄使用者 L6315 實際 ROM 指紋與 `ro.fyt.*` 版本） | **未知**（尚未實測 RECENTS / PROCESS / FORCE_STOP 分項效果及是否支援範圍限制） | **未知**（是否保護 `com.fyt.autostart`、使用者排除項、車機服務、導航、通話與音樂均未證實） | **無實車證據**（僅使用者口頭回報手動點擊原廠按鈕有效，尚無前後任務／PID／`stopped` 數據） | 1. 實際套件與元件<br>2. 是否 exported 與權限等級<br>3. 呼叫者限制<br>4. 實際清理範圍與保護名單<br>5. RECENTS / PROCESS / FORCE_STOP 實測對照 | **暫不採用（`OEM_INTERFACE_NOT_VERIFIED`）**；UI 標示「待實車診斷／不可選」，完成第二階段實車診斷與合法唯讀分析後再依證據決策 |
-| **FYT 專用最近任務／原廠清理介面無障礙輔助** | 獨立選用服務 `RecentsCleanupAccessibilityService`（不觸碰 Gemini 語音無障礙服務）；目標原廠視窗與節點特徵：**未知** | 使用者明確手動開啟無障礙權限之一般 App（僅限安全停車手動操作；**若無可靠合法停車狀態偵測，不得納入無人值守開機自動序列**） | **未知**（須先於實體 L6315 檢視無障礙節點樹、視窗套件與 `viewId`） | 理論上優先逐張辨識移除符合政策之普通 App 卡片（主要為 RECENTS；是否連動停止程序視 ROM 實作而定）；原廠一鍵按鈕僅在已證實保護策略與使用者排除均滿足時才可評估 | 強制共用 `BackgroundCleanupPolicy`；不盲滑、不固定座標、不無差別點「全部關閉」；遇未知視窗／鎖屏／超時立即中止 | API 29 AOSP 模擬器實測 Fail-Closed（`UNVERIFIED_ON_PLATFORM`）；**FYT L6315 實車：未知** | 1. FYT 最近任務宿主套件與視窗型別<br>2. 節點是否暴露 `ACTION_DISMISS`／關閉鈕／卡片名稱<br>3. 原廠一鍵鈕保護行為<br>4. 車機停車狀態是否可合法取得（目前已知多數 FYT 無公開 CAN 排檔介面） | **暫不新增 FYT 專用規則（待實車診斷）**；保留既有通用安全 Fail-Closed 實作並修復誤判 Bug |
-| **Android 原生 `ActivityManager.killBackgroundProcesses()`**（既有 `native_bg`） | Android Framework 公開 API（`android.app.ActivityManager`，需 `KILL_BACKGROUND_PROCESSES` 一般權限） | 任何一般第三方 App（**僅 API 26–33 有效**；API 34+ 系統強制僅能作用於自身） | Android 8.0–13 通用（含 API 29） | 僅請求回收快取／空背景程序（PROCESS 弱效果）；**不移除 RECENTS 卡片**、**不強制停止**、不終止前景／綁定服務 | 完整共用 `BackgroundCleanupPolicy`（不可覆寫系統／車機保護名單 + 使用者排除 + 範圍選擇） | API 29 AOSP 模擬器曾外部驗證可回收閒置測試 App（App 內回報 `REQUEST_SENT_UNVERIFIED`）；**FYT L6315 實車：使用者回報未見卡片移除且背景程序未停（缺分模式 PID 證據）** | 1. FYT L6315 實體機上 `native_bg` 對閒置普通測試 App 的真實 PID 變化<br>2. Google 相簿在車機上是否持有非快取優先級或被系統重啟 | **保留（既有模式）**，維持誠實標示為「請求回收快取背景程序（不移除卡片、結果未驗證）」 |
-| **Shizuku 選用 Shell 後端（`am kill` / 逐項 opt-in `am force-stop`）**（既有 `shizuku`） | 開源 `dev.rikka.shizuku:api:13.1.5` 呼叫白名單 `am kill --user current <pkg>` / `am force-stop <pkg>` + `pidof <pkg>` | 僅限使用者自行安裝、啟動並明確授權之裝置（手機 Android 11+ 可無線偵錯啟動；**Android 10 車機需電腦 ADB 且重開機即失效**） | Android 8.0–17（視裝置是否具備 Shizuku） | 預設 `am kill` 回收背景程序；選用且逐 App 同意之 `am force-stop` 為真正 FORCE_STOP；**不主動清除 Recents 卡片** | 強制共用 `BackgroundCleanupPolicy` + 嚴格套件名正則檢查 + `force-stop` 預設關閉且匯入備份重設 | 單元測試與狀態機驗證通過；本階段已修正「原本無 PID 誤計為已確認」與「偵測 PID 重啟」邏輯；**S25 Ultra 與 FYT 實機：未知** | 1. S25 Ultra Android 17 實機 `am kill` 與 `pidof` 實測<br>2. 非車機必要方案（車機重開機失效） | **保留（完全選用、車機免裝）**，修復確認計數缺陷並維持安全邊界 |
-| **未經證實之社群猜測 Broadcast（例如 `com.syu.intent.action.*`、`com.android.launcher66.action.*`）** | 僅見於網路討論示例，**無實機 Manifest／APK 驗證** | 未知 | 未知 | 未知（若誤觸發可能造成無差別全清、終止車機服務或觸發未預期系統動作） | 無法保證任何保護策略 | 無 | 全部未確認 | **明確禁止採用**（禁止掃描、盲發或寫入程式） |
+| **P0｜`com.android.launcher3`**<br>v`1.0` (code `1`, `sys=true`)<br>來源：實車會話 `fytdiag-1798440212263` + AOSP Android 10 Quickstep 文件 | 最近任務 Overview（`RecentsView` / `TaskView` / `ClearAllButton`）；具體 Unisoc/FYT 修改與 exported 元件：**未知**（尚未取得唯讀 APK） | Android 10 Quickstep 負責最近任務畫面；實車證據顯示點「全部清除」後卡片消失且測試 App 轉為 `FLAG_STOPPED=true`（推估 Unisoc/FYT 系統簽章 Quickstep 呼叫 `removeTask` / `forceStopPackage`） | 系統特權（`REMOVE_TASKS` / `FORCE_STOP_PACKAGES` 屬 `signature\|privileged`，一般 APK 無法取得）；公開第三方介面：**未知** | **L1–L5：全部未知／未授權**（禁止猜測廣播或繞權呼叫） | 實車 A 組「全部清除」呈現無差別全清，**無法證明尊重排除清單** | **是（高度證據）**：A 組操作導致 `com.fyt.autostart` PID `7438 → 8983` | A 組：2 測試 App `FLAG_STOPPED false→true` + 卡片全消 + 自身 PID 變更 | **路線 A（直接呼叫）：暫不採用**（未驗證合法第三方介面）；**路線 B（全部清除自動化）：明確禁止**；優先待檢視唯讀 APK 與測試「逐卡安全無障礙」 |
+| **P0｜`com.android.systemui`**<br>v`10` (code `29`, `sys=true, persistent=true`)<br>來源：實車會話 + AOSP 文件 | 狀態列／導覽列／系統手勢切換至 Quickstep；具體清理元件：**未知** | 可能轉發 Overview 動作或顯示系統列按鈕；是否另含獨立清理服務未知 | `signature\|privileged` / `android.uid.system` | **未知**（未取得唯讀 APK） | 未知 | 未知 | 本次 UsageEvents 未見 SystemUI Activity RESUMED | **暫不採用**；列為第二階段唯讀 APK 次優先檢視對象 |
+| **P0｜`com.syu.ms`**<br>v`26.0817` (code `2126081711`, `sys=true`)<br>來源：實車會話 + XDA/FYT 公開架構研究 | FYT 核心 MainService；公開第三方清理 API：**無任何公開文件證明存在** | 負責 MCU、ACC 休眠清背景、白名單（公開社群研究指出 2023+ 新版 FYT 多將白名單封入系統／`pwctl_config.xml`，一般免 Root 使用者未必有公開設定介面；本 ROM 是否有原廠白名單 UI：**未知**） | 系統簽章／特權服務；**絕不可終止、修改或猜測發送廣播** | **無公開第三方授權**（L2–L5 皆否／未知） | 未知（實車已證實本 ROM 未預設保護 `com.fyt.autostart` 免於最近任務全清） | 未知（休眠時可能清背景） | 確認已安裝且為系統套件；無合法公開 API 證據 | **永久保護不清理**；絕不盲發 `com.syu.*` 廣播；僅於取得使用者授權唯讀 APK 時查核是否有正式白名單／介面 |
+| **P1｜`com.unisoc.storageclearmanager`**<br>v`10` (code `29`, `sys=true`)<br>來源：實車會話 + Unisoc 公開資料 | Unisoc 儲存／快取清理管理套件（僅名稱線索，未見前景事件） | 公開資料指其為 Unisoc 系統快取／儲存清理服務；是否參與最近任務強制停止：**未知** | 系統套件權限（exported／權限等級：**未知**） | **未知**（禁止當公開 API 探索呼叫） | 未知 | 未知 | 無實車互動證據 | **暫不採用**；列為 P1 旁證候選，並納入保護名單 |
+| **P1｜`com.unisoc.launcher.customization`**<br>v`10` (code `29`, `sys=true`)<br>來源：實車會話 | Unisoc 桌面與最近任務客製化 Overlay／Provider | 可能調整 `com.android.launcher3` 樣式與手勢行為；具體內容：**未知** | 系統套件 | **未知** | 未知 | 未知 | 無實車互動證據 | **暫不採用**；納入保護名單 |
+| **P1｜`ginlemon.flowerfree`**<br>v`6.6 build 020` (code `660200`, `sys=false`)<br>來源：實車會話 | 使用者安裝之第三方桌面（Smart Launcher） | A 組 UsageEvents `+4703ms` 進入前景，研判係 `com.android.launcher3` 清除完畢返回 Home 所致，非原廠清理執行者 | 一般第三方 Home App | 不適用（非 OEM 清理介面） | 受 `SKIPPED_HOME_LAUNCHER` 保護 | 否 | UsageEvents 證實參與切回桌面 | **排除作為清理來源，永久保護不清理** |
+| **P2｜`com.syu.carui` / `com.syu.fytgesture`**<br>code `2126080310` / `25112517` (`sys=true`) | 車機 UI／手勢輔助套件 | 旁證線索，本次未出現前景事件 | 系統套件 | **未知** | 未知 | 未知 | 無實車互動證據 | **暫不採用，永久保護** |
+| **路線 B｜`RecentsCleanupAccessibilityService`（逐張卡片移除，禁止點「全部清除」）**<br>來源：本專案獨立無障礙服務（與 Gemini 語音服務完全隔離） | 透過標準 `GLOBAL_ACTION_RECENTS` 進入 `com.android.launcher3`，辨識個別 `TaskView` 並僅對通過 `BackgroundCleanupPolicy` 之普通 App 執行單卡移除 | 1. 逐卡移除可排除 `com.fyt.autostart`、受保護服務與使用者排除項。<br>2. **待實車驗證關鍵假說**：在此 Unisoc/FYT ROM 上，逐張移除單一 `TaskView` 卡片究竟「僅移除 RECENTS 卡片」，抑或同時觸發 `FLAG_STOPPED: false→true`？ | 使用者於系統無障礙設定明確手動授權（免 Root、免電腦）；**車機開機無人值守自動序列仍禁止搶前景 UI**（無合法停車/倒車偵測） | **L1 是｜L2 是（Android 標準公開 API）｜L3 是（須手動授權）｜L4 待實車驗證｜L5 否（僅限停車手動，不可無人值守開機自動搶前景）** | **完整遵守 `BackgroundCleanupPolicy`、範圍與使用者排除；明確禁止點擊「全部清除」** | **不會針對自身卡片操作**（自身受不可覆寫保護，且每次執行前後實測 `Process.myPid()` 驗證） | 實車 `fytdiag-1798440212263` 中未授權（`false/false`），尚未實測；本階段已升級支援 `getWindows()`、Quickstep 子節點標籤與逐卡前後 `FLAG_STOPPED` 量測，並新增免電腦唯讀「最近任務結構診斷」 | **第二階段核心優先驗證路線（安全停車手動）**，搭配 `diag.2` 實車一次取得 `com.android.launcher3` 節點結構與逐卡清理真實成效（RECENTS + STOPPED + 自身存活） |
+| **路線 C｜Android 原生 `native_bg` & 選用 `shizuku`** | 既有 `NativeBackgroundCleanupBackend` / `ShizukuCleanupBackend` | `native_bg` 僅回收快取程序；`shizuku` 具 `am kill` + opt-in `am force-stop`（但 Android 10 車機重開機失效，不作必要依賴） | `native_bg` 免額外授權；`shizuku` 需使用者自行啟動授權 | `native_bg` 實車 B 組已證實未消卡片、未變 `FLAG_STOPPED`；`shizuku` 車機未安裝 | 完整共用 `BackgroundCleanupPolicy` | 否 | B 組 22 項 `REQUEST_SENT_UNVERIFIED`、卡片未消、`FLAG_STOPPED` 未變 | **保留為既有 fallback，明確揭露不等效原廠清理** |
 
 ---
 
-## 5. 第一階段研究結論與第二階段安全查證路徑
+## 4. 第二階段工程決策與阻礙坦誠說明
 
-1. **禁止提前實作未證實的 `FytOemCleanupBackend`**：依規範第 4.1 節，在未取得實體 FYT L6315 的 ROM 指紋、實際原廠清理元件、權限檢查（`exported` / `protectionLevel` / UID 限制）、保護策略與前後實測證據前，**不得**編寫會發送未驗證 OEM Intent/Broadcast 或點擊未知按鈕的後端。
-2. **第一階段可立即交付的實質進展**：
-   - 在 App 內建「**FYT 原廠清理診斷**」引導工具（零 Root、零清理副作用、支援清理終止 App 後自動恢復前測紀錄、匯出繁中摘要與結構化 JSON）。
-   - 提供可選的唯讀 ADB 診斷腳本（`tools/fyt-diagnostics/`，支援 Debian/Linux 與 Windows，並提供使用者明確同意後的單一原廠 APK 唯讀拉取與去識別流程）。
-   - 在既有清理設定頁新增「FYT 原廠清理（依裝置支援）」狀態顯示（明確呈現「待實車診斷／尚未驗證」並停用不可選，避免假可用控制），同時修正既有後端的確認計數誤判與分開統計 RECENTS／PROCESS 成效。
-3. **取得實車診斷後的第二階段分析步驟（唯讀安全原則）**：
-   - 解析使用者提供的 App 診斷 JSON／摘要（及可選之去識別 ADB 報告），首先判定原廠一鍵清理對測試 App 的真實成效矩陣（RECENTS / PROCESS / FORCE_STOP）。
-   - 確認原廠清理按鈕所在套件與活動紀錄；若使用者依法持有並授權唯讀分析原廠 APK，於本地使用 `aapt2` / `apkanalyzer` / `jadx` 僅檢查 Manifest、公開元件、權限保護等級、按鈕 handler 呼叫鏈與白名單保護策略（絕不修改、重簽、替換或上傳原廠 APK）。
-   - 僅在確認「合法第三方可呼叫 + 保護策略可證實安全」時實作 `FytOemCleanupBackend`；若原廠清理僅限 `android.uid.system`／`FORCE_STOP_PACKAGES` 且無安全公開介面，則如實評估停車手動無障礙可行性或回報平台權限限制，不繞過權限亦不包裝假修復。
+1. **為何尚不可發布正式 `v1.3.0-beta.3`**：
+   - 依現有證據，尚無任何**已證實可由一般 APK 於車機開機背景安全執行、同時保護 `com.fyt.autostart` 自身與車機服務、且具實車 RECENTS/PROCESS/STOPPED 前後對照**的自動原廠清理後端。
+   - 尤其 A 組已證實原廠「全部清除」會終止 `com.fyt.autostart` 自身（PID `7438 → 8983`），在未確認逐卡移除是否安全有效、且未取得原廠 APK 檢視是否存在合法第三方白名單／API 之前，絕不可包裝假修復。
+2. **本階段可立即獨立交付的高價值實作（發布 `v1.3.0-beta.2.diag.2`，`versionCode = 10`）**：
+   - **保護政策強化**：補齊實車日誌揭露之 `com.google.android.apps.googleassistant`、`com.fvsm.camera`（及 `com.fvsm.` / `camera`）、`com.google.android.verifier`、`com.fyt.darkmode` 等不可覆寫保護與回歸測試。
+   - **四類證據嚴格分列**：獨立統計 `TASK_REMOVED_CONFIRMED`、`PROCESS_GONE_CONFIRMED`、`STOPPED_FLAG_TRANSITION_CONFIRMED`（`false → true`）與 `USER_OBSERVED`，新增 `SELF_PRESERVATION_UNVERIFIED` 狀態。
+   - **持久化序列 Checkpoint（`LaunchSequenceCheckpoint`）**：於清理與每個非冪等步驟前後同步寫入磁碟（含 `Settings.Global.BOOT_COUNT`、隊列指紋、deadline、狀態機），嚴格尊重 Android `force-stop` 語意（不設看門狗或規避復活），僅於合法重開或使用者確認後安全接續剩餘項目且絕不重複清理或重送媒體按鍵。
+   - **Quickstep `com.android.launcher3` 無障礙升級 + 免電腦唯讀結構診斷**：升級 `RecentsCleanupAccessibilityService` 支援 `getWindows()` 多視窗掃描、Quickstep `TaskView` 階層語義比對、逐卡前後 `FLAG_STOPPED` 量測，並於「FYT 原廠清理診斷」內新增一鍵唯讀「掃描最近任務結構（不含私人內容）」，讓使用者免接電腦即可在車機上一次驗證「逐卡清理是否能移除卡片／觸發 `FLAG_STOPPED` 且保留 AutoStart 自身」並回傳 `com.android.launcher3` 的精確資源 ID 與動作清單！

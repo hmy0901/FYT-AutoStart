@@ -398,6 +398,7 @@ public final class PrefsManager {
             sb.append("作用類型: ").append(CleanupMode.getActionKindLabel(last.actionKind)).append('\n');
             sb.append("分項確認: 任務移除(RECENTS)=").append(last.confirmedTaskRemovedCount)
                     .append(", 程序回收(PROCESS)=").append(last.confirmedProcessGoneCount)
+                    .append(", stopped旗標轉變=").append(last.confirmedStoppedFlagCount)
                     .append(", 程序重啟=").append(last.restartedProcessCount)
                     .append(", 未驗證=").append(last.unverifiedCount).append('\n');
             if (!last.beforeAfterEvidence.isEmpty()) {
@@ -420,6 +421,21 @@ public final class PrefsManager {
             sb.append("會話: ").append(fytSession.sessionId)
                     .append("｜階段: ").append(FytCleanupDiagnosticSession.getStageLabel(fytSession.stage))
                     .append("｜測試 App 數: ").append(fytSession.selectedTestPackages.size()).append("\n\n");
+        }
+
+        LaunchSequenceCheckpoint.Checkpoint cp = LaunchSequenceCheckpoint.load(context);
+        if (cp != null && !cp.isTerminal()) {
+            sb.append("=== 啟動序列持久化檢查點（Checkpoint） ===\n");
+            sb.append("會話: ").append(cp.sessionId)
+                    .append("｜狀態: ").append(cp.state.name())
+                    .append(" (").append(LaunchSequenceCheckpoint.getStateLabel(cp.state)).append(")\n");
+            sb.append("進度: index=").append(cp.currentIndex)
+                    .append("/").append(cp.queueSize)
+                    .append("｜清理已嘗試: ").append(cp.cleanupAttempted)
+                    .append(" (").append(cp.cleanupBackend).append(" / ").append(cp.cleanupOutcome).append(")\n");
+            sb.append("ownerPid=").append(cp.ownerProcessPid)
+                    .append("｜bootCount=").append(cp.bootCount)
+                    .append("｜reason=").append(cp.reason).append("\n\n");
         }
 
         sb.append("=== 啟動與序列診斷紀錄 ===\n");

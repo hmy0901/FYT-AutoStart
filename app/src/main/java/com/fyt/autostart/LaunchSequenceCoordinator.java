@@ -12,6 +12,7 @@ public final class LaunchSequenceCoordinator {
     public static final String SOURCE_WAKE_QUICKBOOT = "quickboot";
     public static final String SOURCE_ACTIVITY_AUTO = "activity_auto";
     public static final String SOURCE_MANUAL_TEST = "manual_test";
+    public static final String SOURCE_CHECKPOINT_RESUME = "checkpoint_resume";
     public static final String SOURCE_SERVICE_RESTART = "service_restart";
 
     /**
@@ -57,10 +58,10 @@ public final class LaunchSequenceCoordinator {
             return new TriggerDecision(false, generation, "service_sticky_restart_ignored");
         }
 
-        if (SOURCE_MANUAL_TEST.equals(source)) {
+        if (SOURCE_MANUAL_TEST.equals(source) || SOURCE_CHECKPOINT_RESUME.equals(source)) {
             generation++;
             running = true;
-            return new TriggerDecision(true, generation, "manual_test_explicit_start");
+            return new TriggerDecision(true, generation, source + "_explicit_start");
         }
 
         // Automatic triggers: boot / quickboot / activity_auto
@@ -144,6 +145,7 @@ public final class LaunchSequenceCoordinator {
                 || SOURCE_WAKE_QUICKBOOT.equals(s)
                 || SOURCE_ACTIVITY_AUTO.equals(s)
                 || SOURCE_MANUAL_TEST.equals(s)
+                || SOURCE_CHECKPOINT_RESUME.equals(s)
                 || SOURCE_SERVICE_RESTART.equals(s)) {
             return s;
         }

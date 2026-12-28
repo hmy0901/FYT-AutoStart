@@ -187,6 +187,15 @@ public final class CleanupCapabilityEvaluator {
                             CleanupMode.ACTION_KIND_NONE,
                             "保護範圍不安全",
                             "此 ROM 原廠清理無法保證保護本程式、使用者排除清單或車機關鍵服務，已封鎖自動與手動調用。");
+                case SELF_PRESERVATION_UNVERIFIED:
+                    return new BackendAssessment(
+                            CleanupMode.FYT_OEM,
+                            CleanupMode.BackendStatus.SELF_PRESERVATION_UNVERIFIED,
+                            false,
+                            CleanupMode.ACTION_KIND_NONE,
+                            "原廠全清不保自身",
+                            "實車已證實原廠「全部清除」會終止 FYT-AutoStart 自身，且尚無已驗證之第三方背景介面；"
+                                    + "目前停用原廠自動全清，請於停車時透過下方診斷頁掃描最近任務結構或測試「最近任務逐卡無障礙」。");
                 case VERIFIED_OEM_SAFE:
                     // Even if future verified ROM profile exists, still verify runtime safety (no execution without verified backend)
                     return new BackendAssessment(
@@ -221,14 +230,18 @@ public final class CleanupCapabilityEvaluator {
                         "Android 14+ (API " + env.apiLevel
                                 + ") 禁止第三方 App 回收其他 App 背景程序；請改用「最近使用任務清理」或「Shizuku」。");
             }
+            String nativeDetail = env.isCarHeadUnit
+                    ? "Android API " + env.apiLevel
+                    + " 原生快取回收（實車已證實不等效原廠清理：不移除卡片、不變動 FLAG_STOPPED，且一般權限無法驗證程序終止）。"
+                    : "Android API " + env.apiLevel
+                    + " 僅能請求回收快取背景程序：不會移除最近任務卡片、不會停止前景服務，且一般權限無法驗證他廠程序是否終止。";
             return new BackendAssessment(
                     CleanupMode.NATIVE_BG,
                     CleanupMode.BackendStatus.AVAILABLE,
                     true,
                     CleanupMode.ACTION_KIND_BG_RECLAIM,
-                    "可用（僅快取回收）",
-                    "Android API " + env.apiLevel
-                            + " 僅能請求回收快取背景程序：不會移除最近任務卡片、不會停止前景服務，且一般權限無法驗證他廠程序是否終止。");
+                    env.isCarHeadUnit ? "可用（僅快取、不等效原廠）" : "可用（僅快取回收）",
+                    nativeDetail);
         }
 
         if (CleanupMode.RECENTS_A11Y.equals(modeId)) {

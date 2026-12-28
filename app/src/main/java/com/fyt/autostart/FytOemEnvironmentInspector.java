@@ -31,6 +31,7 @@ public final class FytOemEnvironmentInspector {
         UNKNOWN_FYT_ROM,
         OEM_INTERFACE_NOT_VERIFIED,
         OEM_SCOPE_UNSAFE,
+        SELF_PRESERVATION_UNVERIFIED,
         VERIFIED_OEM_SAFE
     }
 
@@ -212,8 +213,20 @@ public final class FytOemEnvironmentInspector {
         }
 
         if (hasSystemFytPackage) {
-            // Phase 1 strict honesty gate: no FYT ROM OEM cleanup interface has been verified on
-            // physical hardware yet. Require real vehicle diagnostics before enabling any OEM call.
+            // Known real-vehicle ROM evidence (SPRD ums512_1h10 + com.syu.ms):
+            // OEM Recents "Clear All" terminated FYT-AutoStart itself (PID changed) and no verified
+            // safe third-party OEM API exists yet -> mark SELF_PRESERVATION_UNVERIFIED explicitly.
+            boolean isObservedUms512Rom = boardHardware.contains("ums512_1h10")
+                    || signals.sanitizedFingerprint.toLowerCase(Locale.US).contains("ums512_1h10");
+            if (isObservedUms512Rom) {
+                return new FytOemAssessment(
+                        FytRomStatus.SELF_PRESERVATION_UNVERIFIED,
+                        true,
+                        "原廠全清不保自身（待驗證逐卡）",
+                        "實車已證實此 UMS512/FYT ROM 原廠「全部清除」會同時終止 FYT-AutoStart 自身且無已驗證之第三方背景介面；"
+                                + "為確保安全已封鎖原廠自動全清，請改以「最近任務逐卡無障礙（停車手動）」或於診斷頁掃描最近任務結構。",
+                        romSummary);
+            }
             return new FytOemAssessment(
                     FytRomStatus.OEM_INTERFACE_NOT_VERIFIED,
                     true,

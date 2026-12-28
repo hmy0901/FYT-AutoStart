@@ -186,4 +186,54 @@ public class BackgroundCleanupPolicyTest {
                         Collections.emptySet(), Collections.emptySet(),
                         Collections.emptySet()).disposition);
     }
+
+    @Test
+    public void protectsRealVehicleExposedPackagesAndAllowsMorphePhotosAndHarmlessApps() {
+        Set<String> realVehicleHomes = new HashSet<>(Arrays.asList(
+                "ginlemon.flowerfree",
+                "com.android.launcher3"
+        ));
+        List<String> mustProtect = Arrays.asList(
+                "com.google.android.apps.googleassistant",
+                "com.fvsm.camera",
+                "com.fvsm.rearview",
+                "com.google.android.verifier",
+                "com.fyt.darkmode",
+                "ginlemon.flowerfree",
+                "com.android.launcher3"
+        );
+        Set<String> queueWithAll = new HashSet<>(mustProtect);
+        for (String pkg : mustProtect) {
+            BackgroundCleanupPolicy.PackageDescriptor desc =
+                    new BackgroundCleanupPolicy.PackageDescriptor(pkg, false, false, false, true);
+            assertFalse("Must protect in all_user_apps: " + pkg,
+                    BackgroundCleanupPolicy.evaluatePackage(
+                            desc, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                            queueWithAll, realVehicleHomes, IME_A11Y).isEligible());
+            assertFalse("Must protect in queue_only: " + pkg,
+                    BackgroundCleanupPolicy.evaluatePackage(
+                            desc, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG,
+                            queueWithAll, realVehicleHomes, IME_A11Y).isEligible());
+        }
+
+        // Real vehicle user-installed apps (Morphe Photos + harmless user apps) remain eligible
+        List<String> expectedEligible = Arrays.asList(
+                AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE,
+                "com.metrolist.music",
+                "tw.com.ainvest.outpack"
+        );
+        Set<String> userQueue = new HashSet<>(expectedEligible);
+        for (String pkg : expectedEligible) {
+            BackgroundCleanupPolicy.PackageDescriptor desc =
+                    new BackgroundCleanupPolicy.PackageDescriptor(pkg, false, false, false, true);
+            assertTrue("Expected eligible in all_user_apps: " + pkg,
+                    BackgroundCleanupPolicy.evaluatePackage(
+                            desc, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                            userQueue, realVehicleHomes, IME_A11Y).isEligible());
+            assertTrue("Expected eligible in queue_only: " + pkg,
+                    BackgroundCleanupPolicy.evaluatePackage(
+                            desc, BackgroundCleanupPolicy.SCOPE_QUEUE_ONLY, OWN_PKG,
+                            userQueue, realVehicleHomes, IME_A11Y).isEligible());
+        }
+    }
 }

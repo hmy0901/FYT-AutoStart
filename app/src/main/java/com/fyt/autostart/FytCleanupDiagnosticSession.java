@@ -160,12 +160,16 @@ public final class FytCleanupDiagnosticSession {
     public CleanupMode.CleanupResult appCompareCleanupResult = null;
     public String userObservedAppRecentsOutcome = "";
 
+    // Optional read-only, privacy-redacted Recents UI structure snapshot (zero private card text)
+    public String recentsUiStructureJson = "";
+
     public boolean isInProgress() {
         return STAGE_WAITING_OEM_CLEAN.equals(stage) || STAGE_WAITING_APP_COMPARE.equals(stage);
     }
 
     public boolean hasExportableData() {
-        return !STAGE_IDLE.equals(stage) && startedWallTimeMs > 0L;
+        return (!STAGE_IDLE.equals(stage) && startedWallTimeMs > 0L)
+                || (recentsUiStructureJson != null && !recentsUiStructureJson.trim().isEmpty());
     }
 
     public JSONObject toJson() {
@@ -267,6 +271,13 @@ public final class FytCleanupDiagnosticSession {
             }
             appCompare.put("userObservedRecentsOutcome", safe(userObservedAppRecentsOutcome));
             root.put("appCleanupComparisonPhase", appCompare);
+
+            if (recentsUiStructureJson != null && !recentsUiStructureJson.trim().isEmpty()) {
+                try {
+                    root.put("recentsUiStructureSnapshot", new JSONObject(recentsUiStructureJson));
+                } catch (JSONException ignored) {
+                }
+            }
         } catch (JSONException ignored) {
         }
         return root;
@@ -383,6 +394,11 @@ public final class FytCleanupDiagnosticSession {
                 }
                 s.userObservedAppRecentsOutcome = appCompare.optString("userObservedRecentsOutcome", "");
             }
+
+            JSONObject structSnap = root.optJSONObject("recentsUiStructureSnapshot");
+            if (structSnap != null) {
+                s.recentsUiStructureJson = structSnap.toString();
+            }
             return s;
         } catch (JSONException e) {
             return null;
@@ -483,6 +499,21 @@ public final class FytCleanupDiagnosticSession {
             sb.append("- 證據說明：").append(appCompareCleanupResult.beforeAfterEvidence).append('\n');
             appendAppStateComparison(sb, appCompareBeforeStates, appCompareAfterStates);
             sb.append("- 使用者目視卡片結果（RECENTS）：").append(orUnknown(userObservedAppRecentsOutcome)).append('\n');
+        }
+        sb.append('\n');
+        sb.append("【5. 最近任務介面結構掃描（唯讀去識別，不含私人畫面內容）】\n");
+        if (recentsUiStructureJson == null || recentsUiStructureJson.trim().isEmpty()) {
+            sb.append("- 尚未掃描（可於安全停車並開啟獨立最近任務無障礙後一鍵掃描）\n");
+        } else {
+            try {
+                JSONObject st = new JSONObject(recentsUiStructureJson);
+                sb.append("- 掃描狀態：").append(st.optString("status", "UNKNOWN"))
+                        .append("｜Recents 宿主：").append(st.optString("recentsHostPackage", "<none>"))
+                        .append("｜活躍視窗：").append(st.optString("activeWindowPackage", "<none>"))
+                        .append("｜結構節點數：").append(st.optInt("nodeCount", 0)).append('\n');
+            } catch (JSONException e) {
+                sb.append("- 已保存結構快照\n");
+            }
         }
         sb.append('\n');
         sb.append("※ 隱私聲明：本報告不含螢幕截圖內容、帳密、通知內容、Wi-Fi SSID/密碼、導航目的地或個人照片。\n");

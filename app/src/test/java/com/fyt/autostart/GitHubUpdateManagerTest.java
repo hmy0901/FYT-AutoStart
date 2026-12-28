@@ -157,4 +157,34 @@ public class GitHubUpdateManagerTest {
         assertNotNull(upgrade);
         assertEquals("v1.3.0-beta.3", upgrade.tagName);
     }
+
+    @Test
+    public void phase2DiagnosticCandidateOrderingAndIsolation() throws Exception {
+        assertTrue(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-beta.2.diag.2"));
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.2.diag.1", "1.3.0-beta.2") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.2.diag.2", "1.3.0-beta.2.diag.1") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.3", "1.3.0-beta.2.diag.2") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0", "1.3.0-beta.3") > 0);
+
+        String releases = "["
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.2\",\"draft\":false,\"prerelease\":true,\"body\":\"diag 2\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.2.apk\",\"browser_download_url\":\"https://example.com/diag2.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.1\",\"draft\":false,\"prerelease\":true,\"body\":\"diag 1\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.1.apk\",\"browser_download_url\":\"https://example.com/diag1.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2\",\"draft\":false,\"prerelease\":true,\"body\":\"beta 2\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.apk\",\"browser_download_url\":\"https://example.com/beta2.apk\"}]},"
+                + "{\"tag_name\":\"v1.2.3\",\"draft\":false,\"prerelease\":false,\"body\":\"stable\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.2.3.apk\",\"browser_download_url\":\"https://example.com/1.2.3.apk\"}]}"
+                + "]";
+
+        // General Beta user on beta.2 with new updater must NOT be auto-pushed diag.2
+        assertNull(GitHubUpdateManager.selectBestRelease(releases, "1.3.0-beta.2", true));
+        // Stable user on 1.2.3 must NOT be pushed diag.2
+        assertNull(GitHubUpdateManager.selectBestRelease(releases, "1.2.3", false));
+
+        // User on diag.2 (code 10) upgrades cleanly to real v1.3.0-beta.3 (code 11)
+        assertTrue(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 10, "1.3.0-beta.2.diag.2", Collections.singleton("CERT1"),
+                "com.fyt.autostart", 11, "1.3.0-beta.3", Collections.singleton("CERT1")).valid);
+    }
 }

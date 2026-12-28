@@ -58,6 +58,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.json.JSONObject;
 
 public class LaunchManagerFragment extends Fragment {
 
@@ -80,6 +84,10 @@ public class LaunchManagerFragment extends Fragment {
     private View layoutHeroActions;
     private View cardPermAttention;
     private TextView tvPermAttentionText;
+    private View cardCheckpointRecovery;
+    private TextView tvCheckpointRecoveryText;
+    private MaterialButton btnResumeCheckpoint;
+    private MaterialButton btnDismissCheckpoint;
 
     private TextView tvQueueTitle;
     private RecyclerView rvLaunchQueue;
@@ -152,6 +160,10 @@ public class LaunchManagerFragment extends Fragment {
         layoutHeroActions = view.findViewById(R.id.layoutHeroActions);
         cardPermAttention = view.findViewById(R.id.cardPermAttention);
         tvPermAttentionText = view.findViewById(R.id.tvPermAttentionText);
+        cardCheckpointRecovery = view.findViewById(R.id.cardCheckpointRecovery);
+        tvCheckpointRecoveryText = view.findViewById(R.id.tvCheckpointRecoveryText);
+        btnResumeCheckpoint = view.findViewById(R.id.btnResumeCheckpoint);
+        btnDismissCheckpoint = view.findViewById(R.id.btnDismissCheckpoint);
 
         tvQueueTitle = view.findViewById(R.id.tvQueueTitle);
         rvLaunchQueue = view.findViewById(R.id.rvLaunchQueue);
@@ -330,6 +342,33 @@ public class LaunchManagerFragment extends Fragment {
             cardPermAttention.setVisibility(View.GONE);
         }
 
+        // Check persistent sequence checkpoint (never auto-replays cleanup; waits for user choice)
+        if (cardCheckpointRecovery != null && tvCheckpointRecoveryText != null) {
+            LaunchSequenceCheckpoint.Checkpoint cp = LaunchSequenceCheckpoint.load(ctx);
+            LaunchSequenceCheckpoint.RecoveryDecision cpDecision = LaunchSequenceCheckpoint.evaluateRecovery(
+                    cp,
+                    LaunchSequenceCheckpoint.readDeviceBootCount(ctx),
+                    LaunchSequenceCheckpoint.computeQueueFingerprint(launchQueue),
+                    System.currentTimeMillis(),
+                    LaunchSequenceCheckpoint.currentPid(),
+                    seqRunning || cleanupRunning,
+                    false);
+            if (cpDecision.action == LaunchSequenceCheckpoint.RecoveryAction.DISCARD_STALE) {
+                LaunchSequenceCheckpoint.clearSync(ctx);
+                cardCheckpointRecovery.setVisibility(View.GONE);
+            } else if (cp != null
+                    && cpDecision.action == LaunchSequenceCheckpoint.RecoveryAction.WAIT_USER_CONFIRMATION
+                    && !seqRunning && !cleanupRunning) {
+                int remaining = Math.max(0, cp.queueSize - cpDecision.resumeFromIndex);
+                String stateLabel = LaunchSequenceCheckpoint.getStateLabel(cp.state);
+                tvCheckpointRecoveryText.setText("偵測到上次啟動序列於「" + stateLabel + "」階段中斷（尚餘 "
+                        + remaining + "/" + cp.queueSize + " 項）。為避免重複或誤清，不會自動重跑清理。");
+                cardCheckpointRecovery.setVisibility(View.VISIBLE);
+            } else {
+                cardCheckpointRecovery.setVisibility(View.GONE);
+            }
+        }
+
         // Refresh Cleanup summary & honest device capability status
         String mode = PrefsManager.getPreLaunchCleanupMode(ctx);
         String scope = PrefsManager.getPreLaunchCleanupScope(ctx);
@@ -346,7 +385,7 @@ public class LaunchManagerFragment extends Fragment {
                 ivCleanupStatusIcon.setImageResource(R.drawable.ic_diagnostics);
                 ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.md_primary));
                 tvCleanupCapabilityText.setText(CleanupMode.getDisplayName(cap.resolvedBackendId)
-                        + "・僅快取回收\n不會移除最近任務卡片，結果未驗證");
+                        + "・僅系統快取回收\n不會移除最近任務卡片，不等效車機原廠清理");
             } else {
                 ivCleanupStatusIcon.setImageResource(R.drawable.ic_check_circle);
                 ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.status_success));
@@ -356,6 +395,7 @@ public class LaunchManagerFragment extends Fragment {
         } else if (cap.status == CleanupMode.BackendStatus.PERMISSION_REQUIRED
                 || cap.status == CleanupMode.BackendStatus.BACKEND_OFFLINE
                 || cap.status == CleanupMode.BackendStatus.OEM_INTERFACE_NOT_VERIFIED
+                || cap.status == CleanupMode.BackendStatus.SELF_PRESERVATION_UNVERIFIED
                 || cap.status == CleanupMode.BackendStatus.UNKNOWN_ROM) {
             ivCleanupStatusIcon.setImageResource(R.drawable.ic_warning);
             ivCleanupStatusIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.status_warning));
@@ -475,6 +515,24 @@ public class LaunchManagerFragment extends Fragment {
                 ((MainActivity) getActivity()).selectDestination(MainActivity.DEST_SETTINGS);
             }
         });
+
+        if (btnResumeCheckpoint != null) {
+            btnResumeCheckpoint.setOnClickListener(v -> {
+                notifyUserInteracted();
+                if (getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).resumeInterruptedCheckpoint();
+                }
+            });
+        }
+
+        if (btnDismissCheckpoint != null) {
+            btnDismissCheckpoint.setOnClickListener(v -> {
+                notifyUserInteracted();
+                if (getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).dismissInterruptedCheckpoint();
+                }
+            });
+        }
 
         view.findViewById(R.id.btnAddQueueItem).setOnClickListener(v -> {
             notifyUserInteracted();
@@ -1041,12 +1099,14 @@ public class LaunchManagerFragment extends Fragment {
         TextView tvRomInfo = sheetView.findViewById(R.id.tvFytDiagRomInfo);
         TextView tvPermHint = sheetView.findViewById(R.id.tvFytDiagPermissionHint);
         TextView tvSelectedApps = sheetView.findViewById(R.id.tvFytDiagSelectedApps);
+        TextView tvRecentsScanStatus = sheetView.findViewById(R.id.tvFytDiagRecentsScanStatus);
 
         MaterialButton btnPickApps = sheetView.findViewById(R.id.btnFytDiagPickApps);
         MaterialButton btnStartBaseline = sheetView.findViewById(R.id.btnFytDiagStartBaseline);
         MaterialButton btnCompleteOem = sheetView.findViewById(R.id.btnFytDiagCompleteOem);
         MaterialButton btnRunAppCompare = sheetView.findViewById(R.id.btnFytDiagRunAppCompare);
         MaterialButton btnRecordAppCompare = sheetView.findViewById(R.id.btnFytDiagRecordAppCompare);
+        MaterialButton btnScanRecentsUi = sheetView.findViewById(R.id.btnFytDiagScanRecentsUi);
         MaterialButton btnPreview = sheetView.findViewById(R.id.btnFytDiagPreview);
         MaterialButton btnExportJson = sheetView.findViewById(R.id.btnFytDiagExportJson);
         MaterialButton btnExportTxt = sheetView.findViewById(R.id.btnFytDiagExportTxt);
@@ -1106,6 +1166,33 @@ public class LaunchManagerFragment extends Fragment {
             btnExportJson.setEnabled(hasSavedSession);
             btnExportTxt.setEnabled(hasSavedSession);
             btnDelete.setEnabled(hasSavedSession);
+
+            boolean recentsConnected = RecentsCleanupAccessibilityService.isConnected();
+            if (tvRecentsScanStatus != null) {
+                if (session != null && session.recentsUiStructureJson != null
+                        && !session.recentsUiStructureJson.trim().isEmpty()) {
+                    try {
+                        JSONObject ro = new JSONObject(session.recentsUiStructureJson);
+                        String st = ro.optString("status", "UNKNOWN");
+                        String host = ro.optString("recentsHostPackage",
+                                ro.optString("activeWindowPackage", "<unknown>"));
+                        int count = ro.optInt("nodeCount", 0);
+                        tvRecentsScanStatus.setText("已保存最近任務唯讀結構：" + st
+                                + "｜宿主 " + host + "｜節點 " + count + " 個（可於步驟 4 匯出）");
+                    } catch (Exception e) {
+                        tvRecentsScanStatus.setText("已保存最近任務唯讀結構（可於步驟 4 匯出）");
+                    }
+                } else {
+                    tvRecentsScanStatus.setText(recentsConnected
+                            ? "獨立「FYT 最近任務清理輔助」已連線，停妥後可單次唯讀掃描。"
+                            : "尚未啟用「FYT 最近任務清理輔助」（獨立於 Gemini 語音，點下方按鈕前往開啟）。");
+                }
+            }
+            if (btnScanRecentsUi != null) {
+                btnScanRecentsUi.setText(recentsConnected
+                        ? "掃描原廠最近任務結構（唯讀）"
+                        : "啟用獨立無障礙以掃描最近任務結構");
+            }
         };
         refreshSheet.run();
 
@@ -1158,6 +1245,42 @@ public class LaunchManagerFragment extends Fragment {
             refreshSheet.run();
             refreshDynamicState();
         }));
+
+        if (btnScanRecentsUi != null) {
+            btnScanRecentsUi.setOnClickListener(v -> {
+                if (!RecentsCleanupAccessibilityService.isConnected()) {
+                    showRecentsAccessibilityDisclosureAndOpenSettings();
+                    return;
+                }
+                btnScanRecentsUi.setEnabled(false);
+                btnScanRecentsUi.setText("正在唯讀掃描原廠最近任務結構...");
+                Context appCtx = ctx.getApplicationContext();
+                ExecutorService exec = Executors.newSingleThreadExecutor();
+                exec.execute(() -> {
+                    JSONObject snapshot = RecentsCleanupAccessibilityService.captureRecentsStructureDiagnostic(appCtx);
+                    FytDiagnosticManager.saveRecentsStructureSnapshot(appCtx, snapshot);
+                    String status = snapshot.optString("status", "UNKNOWN");
+                    String host = snapshot.optString("recentsHostPackage",
+                            snapshot.optString("activeWindowPackage", ""));
+                    int nodes = snapshot.optInt("nodeCount", 0);
+                    exec.shutdown();
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() -> {
+                            btnScanRecentsUi.setEnabled(true);
+                            if (isAdded()) {
+                                refreshSheet.run();
+                                refreshDynamicState();
+                                Toast.makeText(appCtx,
+                                        "最近任務結構掃描完成：" + status
+                                                + (host.isEmpty() ? "" : "（" + host + "，" + nodes + " 節點）")
+                                                + "，請於步驟 4 匯出 JSON／摘要",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                });
+            });
+        }
 
         btnPreview.setOnClickListener(v -> {
             FytCleanupDiagnosticSession session = FytDiagnosticManager.loadSession(ctx);

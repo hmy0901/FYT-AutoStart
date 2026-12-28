@@ -172,6 +172,39 @@
                 android:text="完成對照紀錄" />
         </LinearLayout>
 
+        <!-- Zero-PC Read-Only Recents UI Structure Diagnostic -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="免電腦唯讀檢視｜掃描原廠最近任務結構（第二階段）"
+            android:textAppearance="@style/TextAppearance.Fyt.Body"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="停妥車輛並開啟獨立「FYT 最近任務清理輔助」後，可單次唯讀記錄原廠最近任務視窗與卡片動作節點，絕不點擊「全部清除」且不記錄私人螢幕文字。"
+            android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+
+        <TextView
+            android:id="@+id/tvFytDiagRecentsScanStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="尚未掃描原廠最近任務結構"
+            android:textAppearance="@style/TextAppearance.Fyt.Caption"
+            android:textColor="@color/md_primary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFytDiagScanRecentsUi"
+            style="@style/Widget.Fyt.Button.Tonal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="掃描原廠最近任務結構（唯讀）" />
+
         <!-- Step 4: Inspect, Export JSON & TXT, or Delete -->
         <TextView
             android:layout_width="match_parent"

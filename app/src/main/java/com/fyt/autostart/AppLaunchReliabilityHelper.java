@@ -21,6 +21,8 @@ public final class AppLaunchReliabilityHelper {
     private static final String TAG = "LaunchReliability";
 
     public static final String GOOGLE_PHOTOS_PACKAGE = "com.google.android.apps.photos";
+    /** Actual Photos package observed on the target FYT L6315 vehicle; never hardcoded into queue. */
+    public static final String MORPHE_PHOTOS_PACKAGE = "app.morphe.android.apps.photos";
     public static final int MAX_ATTEMPTS_WITH_RETRY = 2; // initial attempt + at most 1 retry
 
     /**

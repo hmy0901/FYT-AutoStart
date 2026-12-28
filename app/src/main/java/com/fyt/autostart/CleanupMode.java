@@ -96,16 +96,19 @@ public final class CleanupMode {
         DENIED,
         UNKNOWN_ROM,
         OEM_INTERFACE_NOT_VERIFIED,
-        OEM_SCOPE_UNSAFE
+        OEM_SCOPE_UNSAFE,
+        SELF_PRESERVATION_UNVERIFIED
     }
 
     /**
-     * Honest per-item cleanup outcome taxonomy separating RECENTS, PROCESS, and FORCE_STOP.
+     * Honest per-item cleanup outcome taxonomy separating RECENTS, PROCESS, STOPPED_FLAG, and USER_OBSERVED.
      */
     public enum CleanupItemStatus {
         TASK_REMOVED_CONFIRMED,
         PROCESS_GONE_CONFIRMED,
+        STOPPED_FLAG_TRANSITION_CONFIRMED,
         FORCE_STOP_CONFIRMED,
+        USER_OBSERVED,
         PROCESS_RESTARTED_OBSERVED,
         REQUEST_SENT_UNVERIFIED,
         SKIPPED_NOT_RUNNING,
@@ -118,6 +121,7 @@ public final class CleanupMode {
         PERMISSION_REQUIRED,
         OEM_INTERFACE_NOT_VERIFIED,
         OEM_SCOPE_UNSAFE,
+        SELF_PRESERVATION_UNVERIFIED,
         FAILED,
         TIMEOUT,
         CANCELLED
@@ -189,6 +193,7 @@ public final class CleanupMode {
         public final int confirmedCount;
         public final int confirmedTaskRemovedCount;
         public final int confirmedProcessGoneCount;
+        public final int confirmedStoppedFlagCount;
         public final int restartedProcessCount;
         public final int unverifiedCount;
         public final int failedCount;
@@ -250,8 +255,7 @@ public final class CleanupMode {
         }
 
         /**
-         * Full constructor with explicit sessionId, requestedEffect, before/after evidence, and
-         * strictly separated RECENTS vs PROCESS confirmed counters.
+         * 24-arg constructor (derives confirmedStoppedFlagCount from items; preserves Phase 1 callers).
          */
         public CleanupResult(String sessionId,
                              long wallTimeMs,
@@ -267,6 +271,43 @@ public final class CleanupMode {
                              int attemptedCount,
                              int confirmedTaskRemovedCount,
                              int confirmedProcessGoneCount,
+                             int restartedProcessCount,
+                             int unverifiedCount,
+                             int failedCount,
+                             boolean cancelled,
+                             boolean timedOut,
+                             long durationMs,
+                             String beforeAfterEvidence,
+                             String summaryReason,
+                             String limitationNote,
+                             List<CleanupItemResult> items) {
+            this(sessionId, wallTimeMs, triggerSource, requestedMode, actualBackend, actionKind,
+                    requestedEffect, scope, backendStatus, candidateCount, excludedCount, attemptedCount,
+                    confirmedTaskRemovedCount, confirmedProcessGoneCount,
+                    countDistinctPackagesByStatus(items, CleanupItemStatus.STOPPED_FLAG_TRANSITION_CONFIRMED),
+                    restartedProcessCount, unverifiedCount, failedCount, cancelled, timedOut, durationMs,
+                    beforeAfterEvidence, summaryReason, limitationNote, items);
+        }
+
+        /**
+         * Full constructor with explicit sessionId, requestedEffect, before/after evidence, and
+         * strictly separated RECENTS, PROCESS, and STOPPED_FLAG confirmed counters.
+         */
+        public CleanupResult(String sessionId,
+                             long wallTimeMs,
+                             String triggerSource,
+                             String requestedMode,
+                             String actualBackend,
+                             String actionKind,
+                             String requestedEffect,
+                             String scope,
+                             BackendStatus backendStatus,
+                             int candidateCount,
+                             int excludedCount,
+                             int attemptedCount,
+                             int confirmedTaskRemovedCount,
+                             int confirmedProcessGoneCount,
+                             int confirmedStoppedFlagCount,
                              int restartedProcessCount,
                              int unverifiedCount,
                              int failedCount,
@@ -293,8 +334,15 @@ public final class CleanupMode {
             this.attemptedCount = attemptedCount;
             this.confirmedTaskRemovedCount = Math.max(0, confirmedTaskRemovedCount);
             this.confirmedProcessGoneCount = Math.max(0, confirmedProcessGoneCount);
+            this.confirmedStoppedFlagCount = Math.max(0, confirmedStoppedFlagCount);
             this.restartedProcessCount = Math.max(0, restartedProcessCount);
-            this.confirmedCount = this.confirmedTaskRemovedCount + this.confirmedProcessGoneCount;
+            // Deduplicate distinct confirmed packages so one app having both RECENTS and STOPPED_FLAG
+            // is NEVER double-counted in confirmedCount.
+            int distinctConfirmedPkgs = countDistinctConfirmedPackages(items);
+            this.confirmedCount = distinctConfirmedPkgs > 0
+                    ? distinctConfirmedPkgs
+                    : Math.max(Math.max(this.confirmedTaskRemovedCount, this.confirmedProcessGoneCount),
+                    this.confirmedStoppedFlagCount);
             this.unverifiedCount = unverifiedCount;
             this.failedCount = failedCount;
             this.cancelled = cancelled;
@@ -313,6 +361,32 @@ public final class CleanupMode {
             if (ACTION_KIND_SHELL_BG_OR_FORCE_STOP.equals(actionKind)) return EFFECT_PROCESS_OR_FORCE_STOP;
             if (ACTION_KIND_OEM_CLEANUP.equals(actionKind)) return EFFECT_OEM_UNVERIFIED;
             return EFFECT_NONE;
+        }
+
+        private static int countDistinctPackagesByStatus(List<CleanupItemResult> list, CleanupItemStatus target) {
+            if (list == null) return 0;
+            java.util.HashSet<String> pkgs = new java.util.HashSet<>();
+            for (CleanupItemResult item : list) {
+                if (item != null && item.status == target && !item.packageName.isEmpty()) {
+                    pkgs.add(item.packageName);
+                }
+            }
+            return pkgs.size();
+        }
+
+        private static int countDistinctConfirmedPackages(List<CleanupItemResult> list) {
+            if (list == null) return 0;
+            java.util.HashSet<String> pkgs = new java.util.HashSet<>();
+            for (CleanupItemResult item : list) {
+                if (item == null || item.packageName.isEmpty()) continue;
+                if (item.status == CleanupItemStatus.TASK_REMOVED_CONFIRMED
+                        || item.status == CleanupItemStatus.PROCESS_GONE_CONFIRMED
+                        || item.status == CleanupItemStatus.STOPPED_FLAG_TRANSITION_CONFIRMED
+                        || item.status == CleanupItemStatus.FORCE_STOP_CONFIRMED) {
+                    pkgs.add(item.packageName);
+                }
+            }
+            return pkgs.size();
         }
 
         private static int countByStatus(List<CleanupItemResult> list, CleanupItemStatus target) {
@@ -347,6 +421,7 @@ public final class CleanupMode {
             sb.append(", 嘗試=").append(attemptedCount);
             sb.append(", 任務移除確認=").append(confirmedTaskRemovedCount);
             sb.append(", 程序回收確認=").append(confirmedProcessGoneCount);
+            if (confirmedStoppedFlagCount > 0) sb.append(", stopped轉變=").append(confirmedStoppedFlagCount);
             if (restartedProcessCount > 0) sb.append(", 程序重啟=").append(restartedProcessCount);
             sb.append(", 未驗證=").append(unverifiedCount);
             if (failedCount > 0) sb.append(", 失敗=").append(failedCount);
@@ -381,6 +456,9 @@ public final class CleanupMode {
             sb.append(backendLabel);
             sb.append("｜任務移除確認 ").append(confirmedTaskRemovedCount);
             sb.append("・程序回收確認 ").append(confirmedProcessGoneCount);
+            if (confirmedStoppedFlagCount > 0) {
+                sb.append("・stopped轉變 ").append(confirmedStoppedFlagCount);
+            }
             if (restartedProcessCount > 0) {
                 sb.append("・重啟 ").append(restartedProcessCount);
             }
@@ -409,6 +487,7 @@ public final class CleanupMode {
                 obj.put("confirmedCount", confirmedCount);
                 obj.put("confirmedTaskRemovedCount", confirmedTaskRemovedCount);
                 obj.put("confirmedProcessGoneCount", confirmedProcessGoneCount);
+                obj.put("confirmedStoppedFlagCount", confirmedStoppedFlagCount);
                 obj.put("restartedProcessCount", restartedProcessCount);
                 obj.put("unverifiedCount", unverifiedCount);
                 obj.put("failedCount", failedCount);
@@ -468,6 +547,9 @@ public final class CleanupMode {
                 int procConf = obj.has("confirmedProcessGoneCount")
                         ? obj.optInt("confirmedProcessGoneCount", 0)
                         : deriveProcessConfirmed(list, actionKind, legacyConfirmed);
+                int stoppedConf = obj.has("confirmedStoppedFlagCount")
+                        ? obj.optInt("confirmedStoppedFlagCount", 0)
+                        : countDistinctPackagesByStatus(list, CleanupItemStatus.STOPPED_FLAG_TRANSITION_CONFIRMED);
                 int restarted = obj.optInt("restartedProcessCount",
                         countByStatus(list, CleanupItemStatus.PROCESS_RESTARTED_OBSERVED));
                 long wallMs = obj.optLong("wallTimeMs", 0L);
@@ -487,6 +569,7 @@ public final class CleanupMode {
                         obj.optInt("attemptedCount", 0),
                         taskConf,
                         procConf,
+                        stoppedConf,
                         restarted,
                         obj.optInt("unverifiedCount", 0),
                         obj.optInt("failedCount", 0),
