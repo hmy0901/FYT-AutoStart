@@ -153,6 +153,9 @@ public final class GitHubUpdateManager {
             String normalized = normalizeVersion(tag);
             if (!isValidSemVer(normalized)) continue;
 
+            // Never auto-push diagnostic-only releases to Stable or general Beta OTA channels
+            if (isDiagnosticOnlyVersion(normalized)) continue;
+
             boolean isPrerelease = rel.optBoolean("prerelease", false) || isPrereleaseVersion(normalized);
             if (isPrerelease && !includeBeta) continue;
 
@@ -199,8 +202,14 @@ public final class GitHubUpdateManager {
 
             if (!lower.endsWith(".apk")) continue;
             if (!url.toLowerCase(Locale.US).startsWith("https://")) continue;
-            // Reject unsigned or debug artifacts from OTA release selection
-            if (lower.contains("unsigned") || lower.contains("-debug") || lower.contains("_debug")) {
+            // Reject unsigned, debug, or diagnostic-only artifacts from OTA release selection
+            if (lower.contains("unsigned")
+                    || lower.contains("-debug")
+                    || lower.contains("_debug")
+                    || lower.contains(".diag.")
+                    || lower.contains("-diag")
+                    || lower.contains("_diag")
+                    || lower.contains("local-candidate")) {
                 continue;
             }
 
@@ -489,6 +498,24 @@ public final class GitHubUpdateManager {
 
     public static boolean isPrereleaseVersion(String normalized) {
         return normalized != null && normalized.contains("-");
+    }
+
+    /**
+     * Identifies diagnostic-only prerelease tags (e.g. {@code 1.3.0-beta.2.diag.1}, {@code 1.3.0-diag.1})
+     * so neither Stable nor general Beta OTA channels auto-push manual diagnostic builds.
+     */
+    public static boolean isDiagnosticOnlyVersion(String normalized) {
+        if (normalized == null) return false;
+        int dash = normalized.indexOf('-');
+        if (dash < 0 || dash >= normalized.length() - 1) return false;
+        String pre = normalized.substring(dash + 1).toLowerCase(Locale.US);
+        String[] identifiers = pre.split("\\.");
+        for (String id : identifiers) {
+            if ("diag".equals(id) || "diagnostic".equals(id) || id.startsWith("diag")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -1,21 +1,26 @@
 # FYT-AutoStart v1.3.0-beta.3 交接文件（HANDOFF）
 
-> **目前階段狀態：`第一階段已完成，停止於「等待使用者 FYT L6315 實車診斷」`。**
-> - **尚未發布 `v1.3.0-beta.3`**：因尚未取得實體 FYT L6315 / UIS7862（Android 10）車機之原廠清理實測證據與原廠介面查證，依發布門檻（第 3.3 / 10 節）**不建立 `v1.3.0-beta.3` Tag，亦不發布 GitHub Prerelease**。
-> - `main`（`cecbca7` / `v1.2.3`，`versionCode=6`）、`v1.3.0-beta.1`（`24bbec9`，`versionCode=7`）與 `v1.3.0-beta.2`（`bd81f11`，`versionCode=8`）均**完全維持原狀未異動**。
+> **目前階段狀態：`第一階段已完成，已依使用者明確授權發布「實車診斷專用 Prerelease (v1.3.0-beta.2.diag.1)」供車機直接下載，並停止於「等待使用者 FYT L6315 實車診斷」`。**
+> - **尚未發布正式 `v1.3.0-beta.3`**：正式 `v1.3.0-beta.3` 仍須等待實車診斷完成與原廠清理功能開發驗收。
+> - `main`（`cecbca7` / `v1.2.3`，`versionCode=6`，GitHub `/releases/latest`）、`v1.3.0-beta.1`（`24bbec9`，`versionCode=7`）與 `v1.3.0-beta.2`（`bd81f11`，`versionCode=8`）均**完全維持原狀未異動**。
 
 ---
 
-## 1. 分支、基準與原簽章本機候選 APK
+## 1. 分支、基準與已發布之診斷專用 Prerelease
 
 | 項目 | 資訊 |
 |---|---|
 | Repository | `https://github.com/hmy0901/FYT-AutoStart` |
 | 開發分支 | `dev/v1.3.0-beta.3`（自 `v1.3.0-beta.2` @ `bd81f11` 接續） |
-| 本階段本機診斷候選版本 | `versionName = "1.3.0-beta.2.diag.1"`、`versionCode = 9`（可原地覆蓋 `beta.2` code 8，且未來正式 `v1.3.0-beta.3` 以 `versionCode >= 10` 可原地升級此候選版） |
-| **本機原簽章候選 APK 路徑** | `/data/Antigravity/FYT-AutoStart/releases/candidates/FYT-AutoStart-v1.3.0-beta.2.diag.1-local-candidate.apk`（位於 `.gitignore` 目錄，未上傳 GitHub Releases） |
-| **候選 APK 大小與檔案 SHA-256** | `5,027,638` bytes｜`f08833d8144b52ac2e2344a6cd24287482b2a8374755f73252a16df580c4f1c9`（附 `.sha256` 校驗檔） |
+| 診斷專用 Prerelease Tag / Commit | `v1.3.0-beta.2.diag.1` @ `4f30a08`（`prerelease=true`, `draft=false`） |
+| GitHub Prerelease 頁面 | `https://github.com/hmy0901/FYT-AutoStart/releases/tag/v1.3.0-beta.2.diag.1` |
+| **APK 直接下載連結** | `https://github.com/hmy0901/FYT-AutoStart/releases/download/v1.3.0-beta.2.diag.1/FYT-AutoStart-v1.3.0-beta.2.diag.1.apk` |
+| **SHA-256 校驗檔連結** | `https://github.com/hmy0901/FYT-AutoStart/releases/download/v1.3.0-beta.2.diag.1/FYT-AutoStart-v1.3.0-beta.2.diag.1.apk.sha256` |
+| 版本號（可覆蓋 `beta.2`） | `versionName = "1.3.0-beta.2.diag.1"`、`versionCode = 9`（未來正式 `v1.3.0-beta.3` 將以 `versionCode >= 10` 原地升級） |
+| **本機原簽章候選 APK 路徑** | `/data/Antigravity/FYT-AutoStart/releases/candidates/FYT-AutoStart-v1.3.0-beta.2.diag.1-local-candidate.apk`（與 GitHub 上傳檔位元組完全一致） |
+| **APK 大小與檔案 SHA-256** | `5,027,638` bytes｜`f08833d8144b52ac2e2344a6cd24287482b2a8374755f73252a16df580c4f1c9` |
 | **簽章憑證 SHA-256（與官方正式版完全一致）** | `8c288a87639056230417e9ca971c35a7bbce615c3b541f4856bc15cca50b48aa`（APK Signature Scheme v2） |
+| **OTA 推送防護查核** | 1. 正式版使用者（Beta 開關預設 OFF）：完全不受影響。<br>2. 既有已裝 `v1.3.0-beta.1`/`beta.2` 且開啟 Beta 者：因舊版 `GitHubUpdateManager` 尚未內建 `.diag.` 過濾規則，檢查更新時會見到此版本（Release Notes 頂端已加註實車診斷專用警告，建議無需診斷者暫緩升級）。<br>3. `dev/v1.3.0-beta.3` 後續提交已於 `GitHubUpdateManager` 新增 `isDiagnosticOnlyVersion()` 與 `.diag.` 資產過濾，未來 `v1.3.0-beta.3` 起一般 Beta 使用者將永不自動收到診斷專用版。 |
 | 原始簽章金鑰位置 | `/home/mikeyuan/.fyt-autostart-signing/fyt_autostart.jks`（`700`/`600`，沿用本機未追蹤 `signing.properties`） |
 
 ---

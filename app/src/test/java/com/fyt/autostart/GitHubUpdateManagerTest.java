@@ -117,4 +117,44 @@ public class GitHubUpdateManagerTest {
                 "com.fyt.autostart", 6, "1.2.3", prodCert,
                 "com.fyt.autostart", 7, "1.3.0-beta.1", Collections.emptySet()).valid);
     }
+
+    @Test
+    public void diagnosticOnlyReleasesAreNeverAutoPushedToBetaOrStableUsers() throws Exception {
+        assertTrue(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-beta.2.diag.1"));
+        assertTrue(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-diag.1"));
+        assertFalse(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-beta.2"));
+        assertFalse(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-beta.3"));
+        assertFalse(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0"));
+
+        String releasesWithDiag = "["
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.1\",\"draft\":false,\"prerelease\":true,\"body\":\"diag only\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.1.apk\",\"browser_download_url\":\"https://example.com/diag1.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2\",\"draft\":false,\"prerelease\":true,\"body\":\"beta 2\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.apk\",\"browser_download_url\":\"https://example.com/beta2.apk\"}]},"
+                + "{\"tag_name\":\"v1.2.3\",\"draft\":false,\"prerelease\":false,\"body\":\"stable 1.2.3\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.2.3.apk\",\"browser_download_url\":\"https://example.com/1.2.3.apk\"}]}"
+                + "]";
+
+        // General Beta user on beta.2 with Beta ON must NOT be auto-pushed v1.3.0-beta.2.diag.1
+        assertNull(GitHubUpdateManager.selectBestRelease(releasesWithDiag, "1.3.0-beta.2", true));
+        // General Beta user on beta.1 with Beta ON gets beta.2 (NOT beta.2.diag.1)
+        GitHubUpdateManager.ReleaseInfo forBeta1 =
+                GitHubUpdateManager.selectBestRelease(releasesWithDiag, "1.3.0-beta.1", true);
+        assertNotNull(forBeta1);
+        assertEquals("v1.3.0-beta.2", forBeta1.tagName);
+        // Stable user on 1.2.3 with Beta OFF gets nothing
+        assertNull(GitHubUpdateManager.selectBestRelease(releasesWithDiag, "1.2.3", false));
+
+        // User already installed 1.3.0-beta.2.diag.1 upgrades cleanly to real v1.3.0-beta.3 when released
+        String withRealBeta3 = "["
+                + "{\"tag_name\":\"v1.3.0-beta.3\",\"draft\":false,\"prerelease\":true,\"body\":\"real beta 3\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.3.apk\",\"browser_download_url\":\"https://example.com/beta3.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.1\",\"draft\":false,\"prerelease\":true,\"body\":\"diag only\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.1.apk\",\"browser_download_url\":\"https://example.com/diag1.apk\"}]}"
+                + "]";
+        GitHubUpdateManager.ReleaseInfo upgrade =
+                GitHubUpdateManager.selectBestRelease(withRealBeta3, "1.3.0-beta.2.diag.1", true);
+        assertNotNull(upgrade);
+        assertEquals("v1.3.0-beta.3", upgrade.tagName);
+    }
 }
