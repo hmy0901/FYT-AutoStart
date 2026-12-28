@@ -162,6 +162,12 @@ public final class FytCleanupDiagnosticSession {
 
     // Optional read-only, privacy-redacted Recents UI structure snapshot (zero private card text)
     public String recentsUiStructureJson = "";
+    // Phase 3: separated Recents A11y health + bounded lifecycle events JSON (backward-compatible)
+    public String recentsA11yHealthJson = "";
+    // Phase 3: per-card Launcher3 dismiss trial telemetry JSON (backward-compatible)
+    public String perCardTrialJson = "";
+    // Clarifies non-app launch queue items (volume / media_key / playlist) vs app packages
+    public int launchQueueNonAppCount = 0;
 
     public boolean isInProgress() {
         return STAGE_WAITING_OEM_CLEAN.equals(stage) || STAGE_WAITING_APP_COMPARE.equals(stage);
@@ -169,7 +175,9 @@ public final class FytCleanupDiagnosticSession {
 
     public boolean hasExportableData() {
         return (!STAGE_IDLE.equals(stage) && startedWallTimeMs > 0L)
-                || (recentsUiStructureJson != null && !recentsUiStructureJson.trim().isEmpty());
+                || (recentsUiStructureJson != null && !recentsUiStructureJson.trim().isEmpty())
+                || (perCardTrialJson != null && !perCardTrialJson.trim().isEmpty())
+                || (recentsA11yHealthJson != null && !recentsA11yHealthJson.trim().isEmpty());
     }
 
     public JSONObject toJson() {
@@ -229,6 +237,7 @@ public final class FytCleanupDiagnosticSession {
             appState.put("cleanupScope", BackgroundCleanupPolicy.normalizeScope(cleanupScope));
             appState.put("cleanupWaitSeconds", cleanupWaitSeconds);
             appState.put("launchQueueCount", launchQueueCount);
+            appState.put("launchQueueNonAppCount", launchQueueNonAppCount);
             appState.put("launchQueueAppPackages", toJsonArray(launchQueueAppPackages));
             appState.put("excludedPackagesCount", excludedPackagesCount);
             appState.put("usageAccessGranted", usageAccessGranted);
@@ -275,6 +284,18 @@ public final class FytCleanupDiagnosticSession {
             if (recentsUiStructureJson != null && !recentsUiStructureJson.trim().isEmpty()) {
                 try {
                     root.put("recentsUiStructureSnapshot", new JSONObject(recentsUiStructureJson));
+                } catch (JSONException ignored) {
+                }
+            }
+            if (recentsA11yHealthJson != null && !recentsA11yHealthJson.trim().isEmpty()) {
+                try {
+                    root.put("recentsAccessibilityLifecycle", new JSONObject(recentsA11yHealthJson));
+                } catch (JSONException ignored) {
+                }
+            }
+            if (perCardTrialJson != null && !perCardTrialJson.trim().isEmpty()) {
+                try {
+                    root.put("perCardDismissTrial", new JSONObject(perCardTrialJson));
                 } catch (JSONException ignored) {
                 }
             }
@@ -347,6 +368,7 @@ public final class FytCleanupDiagnosticSession {
                 s.cleanupWaitSeconds = appState.optInt("cleanupWaitSeconds",
                         BackgroundCleanupPolicy.DEFAULT_WAIT_SECONDS);
                 s.launchQueueCount = appState.optInt("launchQueueCount", 0);
+                s.launchQueueNonAppCount = appState.optInt("launchQueueNonAppCount", 0);
                 s.launchQueueAppPackages = fromJsonStringArray(appState.optJSONArray("launchQueueAppPackages"));
                 s.excludedPackagesCount = appState.optInt("excludedPackagesCount", 0);
                 s.usageAccessGranted = appState.optBoolean("usageAccessGranted", false);
@@ -398,6 +420,14 @@ public final class FytCleanupDiagnosticSession {
             JSONObject structSnap = root.optJSONObject("recentsUiStructureSnapshot");
             if (structSnap != null) {
                 s.recentsUiStructureJson = structSnap.toString();
+            }
+            JSONObject a11yLife = root.optJSONObject("recentsAccessibilityLifecycle");
+            if (a11yLife != null) {
+                s.recentsA11yHealthJson = a11yLife.toString();
+            }
+            JSONObject perCard = root.optJSONObject("perCardDismissTrial");
+            if (perCard != null) {
+                s.perCardTrialJson = perCard.toString();
             }
             return s;
         } catch (JSONException e) {
@@ -508,12 +538,51 @@ public final class FytCleanupDiagnosticSession {
             try {
                 JSONObject st = new JSONObject(recentsUiStructureJson);
                 sb.append("- 掃描狀態：").append(st.optString("status", "UNKNOWN"))
+                        .append("｜Profile：").append(st.optString("profileId", "N/A"))
                         .append("｜Recents 宿主：").append(st.optString("recentsHostPackage", "<none>"))
                         .append("｜活躍視窗：").append(st.optString("activeWindowPackage", "<none>"))
-                        .append("｜結構節點數：").append(st.optInt("nodeCount", 0)).append('\n');
+                        .append("｜結構節點數：").append(st.optInt("nodeCount", 0))
+                        .append(st.optBoolean("nodesTruncated", false) ? "（已截斷）" : "").append('\n');
             } catch (JSONException e) {
                 sb.append("- 已保存結構快照\n");
             }
+        }
+        sb.append('\n');
+        sb.append("【6. 獨立最近任務無障礙生命週期與逐卡試驗紀錄（Phase 3）】\n");
+        if (recentsA11yHealthJson != null && !recentsA11yHealthJson.trim().isEmpty()) {
+            try {
+                JSONObject ah = new JSONObject(recentsA11yHealthJson);
+                JSONObject cur = ah.optJSONObject("currentHealth");
+                if (cur != null) {
+                    sb.append("- 無障礙授權：").append(cur.optString("authorization", "UNKNOWN"))
+                            .append("｜服務連線：").append(cur.optString("connection", "UNKNOWN"))
+                            .append("｜會話：").append(cur.optString("session", "IDLE"))
+                            .append("｜gen=").append(cur.optLong("serviceGeneration", 0L))
+                            .append("｜ownPid=").append(cur.optInt("ownPid", -1)).append('\n');
+                }
+                JSONArray evs = ah.optJSONArray("lifecycleEvents");
+                sb.append("- 生命週期事件紀錄數：").append(evs != null ? evs.length() : 0).append('\n');
+            } catch (JSONException ignored) {
+            }
+        } else {
+            sb.append("- 無障礙生命週期紀錄：尚未擷取\n");
+        }
+        if (perCardTrialJson != null && !perCardTrialJson.trim().isEmpty()) {
+            try {
+                JSONObject pt = new JSONObject(perCardTrialJson);
+                sb.append("- 逐卡試驗會話：").append(pt.optString("sessionId", ""))
+                        .append("｜Profile=").append(pt.optString("profileId", ""))
+                        .append("｜停妥確認=").append(pt.optBoolean("parkedSafetyConfirmed", false))
+                        .append("｜嘗試=").append(pt.optInt("attemptedCount", 0))
+                        .append("｜任務移除確認=").append(pt.optInt("confirmedTaskRemovedCount", 0))
+                        .append("｜stopped轉變=").append(pt.optInt("confirmedStoppedFlagCount", 0))
+                        .append("｜未驗證=").append(pt.optInt("unverifiedCount", 0))
+                        .append("｜自身PID=").append(pt.optInt("ownPidBefore", -1))
+                        .append("->").append(pt.optInt("ownPidAfter", -1)).append('\n');
+            } catch (JSONException ignored) {
+            }
+        } else {
+            sb.append("- 逐卡試驗：尚未執行\n");
         }
         sb.append('\n');
         sb.append("※ 隱私聲明：本報告不含螢幕截圖內容、帳密、通知內容、Wi-Fi SSID/密碼、導航目的地或個人照片。\n");

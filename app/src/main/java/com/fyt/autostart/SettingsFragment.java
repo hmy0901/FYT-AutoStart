@@ -67,6 +67,7 @@ public class SettingsFragment extends Fragment {
     private ActivityResultLauncher<String> exportBackupLauncher;
     private ActivityResultLauncher<String[]> importBackupLauncher;
     private ActivityResultLauncher<String> exportDiagLauncher;
+    private RecentsAccessibilityGateway.Subscription a11yHealthSubscription;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuPermListener =
             (requestCode, grantResult) -> {
@@ -161,6 +162,31 @@ public class SettingsFragment extends Fragment {
         // Bind persisted prefs AFTER Android restores saved View state so restored Chip/Switch
         // states from a previous Activity instance can never overwrite updated theme/prefs.
         reloadFromPrefs();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        Context ctx = getContext();
+        if (ctx != null) {
+            RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+            if (gw != null) {
+                a11yHealthSubscription = gw.observe(health -> {
+                    if (getActivity() != null && isAdded()) {
+                        getActivity().runOnUiThread(this::rebuildPermissionsCenter);
+                    }
+                });
+            }
+        }
+    }
+
+    @Override
+    public void onStop() {
+        if (a11yHealthSubscription != null) {
+            a11yHealthSubscription.unsubscribe();
+            a11yHealthSubscription = null;
+        }
+        super.onStop();
     }
 
     @Override
@@ -277,6 +303,24 @@ public class SettingsFragment extends Fragment {
             exportDiagLauncher.launch("FYT-AutoStart-Diagnostics-" + dateStr + ".txt");
         });
 
+        View btnRefreshPerms = view.findViewById(R.id.btnRefreshPermissions);
+        if (btnRefreshPerms != null) {
+            btnRefreshPerms.setOnClickListener(v -> {
+                Context ctx = getContext();
+                if (ctx == null) return;
+                FytDiagnosticManager.refreshAccessibilityLifecycleSnapshot(ctx);
+                rebuildPermissionsCenter();
+                RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+                if (gw != null) {
+                    RecentsAccessibilityGateway.AccessibilityHealth h = gw.snapshot();
+                    Toast.makeText(ctx,
+                            "已重新檢查：無障礙授權=" + h.getAuthorizationLabel()
+                                    + "｜服務連線=" + h.getConnectionLabel(),
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         view.findViewById(R.id.btnOpenFytDiagnosticsFromSettings).setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).openFytDiagnosticsSheet();
@@ -371,18 +415,48 @@ public class SettingsFragment extends Fragment {
                 () -> openSafeIntent(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
                         "無法開啟使用情況存取設定"));
 
-        // 6. Recents Cleanup Accessibility (Dedicated & Isolated)
-        boolean recentsConnected = RecentsCleanupAccessibilityService.isConnected();
-        boolean recentsEnabled = RecentsCleanupAccessibilityService.isEnabledInSettings(ctx);
-        String recentsStatus = recentsConnected
-                ? "已開啟連線・僅於清理瞬間操作最近任務，可隨時於無障礙關閉"
-                : (recentsEnabled ? "已開啟但未連線・請重新切換服務"
-                : "未開啟（選用）・供 Android 14–17 執行最近任務卡片清理");
+        // 6. Recents Cleanup Accessibility (Dedicated & Isolated — strictly separates Authorization vs Connection)
+        RecentsAccessibilityGateway recentsGw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+        RecentsAccessibilityGateway.AccessibilityHealth recentsHealth =
+                recentsGw != null ? recentsGw.snapshot() : null;
+        String recentsStatus;
+        int recentsIcon;
+        int recentsTint;
+        if (recentsHealth != null) {
+            String timeNote = recentsHealth.lastStateChangeWallMs > 0L
+                    ? new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(recentsHealth.lastStateChangeWallMs))
+                    : "尚未連線";
+            String readinessNote;
+            if (recentsHealth.hasContradictionOrUnknown()) {
+                readinessNote = "狀態未確認（已安全暫停逐卡操作）";
+                recentsIcon = R.drawable.ic_warning;
+                recentsTint = R.color.status_warning;
+            } else if (recentsHealth.isAuthorizedAndConnected()) {
+                readinessNote = "可執行停妥手動逐卡測試（更新 " + timeNote + "）";
+                recentsIcon = R.drawable.ic_check_circle;
+                recentsTint = R.color.status_success;
+            } else if (recentsHealth.authorization == RecentsAccessibilityGateway.AuthorizationState.GRANTED) {
+                readinessNote = "已授權但未連線，將略過清理不影響啟動（更新 " + timeNote + "）";
+                recentsIcon = R.drawable.ic_warning;
+                recentsTint = R.color.status_warning;
+            } else {
+                readinessNote = "未開啟（選用）・不影響 Gemini 語音或基礎啟動";
+                recentsIcon = R.drawable.ic_cleaning;
+                recentsTint = R.color.md_on_surface_variant;
+            }
+            recentsStatus = "無障礙授權：" + recentsHealth.getAuthorizationLabel()
+                    + "｜服務連線：" + recentsHealth.getConnectionLabel()
+                    + "\n" + readinessNote;
+        } else {
+            recentsStatus = "無障礙授權：未知｜服務連線：未知\n請點「重新檢查狀態」確認";
+            recentsIcon = R.drawable.ic_warning;
+            recentsTint = R.color.status_warning;
+        }
         addPermissionRow(
                 "獨立最近任務清理無障礙（選用）",
                 recentsStatus,
-                recentsConnected ? R.drawable.ic_check_circle : R.drawable.ic_cleaning,
-                recentsConnected ? R.color.status_success : R.color.md_on_surface_variant,
+                recentsIcon,
+                recentsTint,
                 "設定",
                 () -> openSafeIntent(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                         "無法開啟無障礙設定"));

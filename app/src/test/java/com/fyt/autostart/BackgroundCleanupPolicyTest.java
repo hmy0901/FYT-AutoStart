@@ -236,4 +236,43 @@ public class BackgroundCleanupPolicyTest {
                             userQueue, realVehicleHomes, IME_A11Y).isEligible());
         }
     }
+
+    @Test
+    public void t05_protectsSyuFourCameraFytButtonsSharedUidAndWorkProfile() {
+        List<String> additionalCarPkgs = Arrays.asList(
+                "com.syu.fourcamera2",
+                "com.syu.canbusdvr",
+                "com.syu.av",
+                "com.syu.carlink",
+                "com.syu.frontvideo",
+                "com.syu.rightcamera",
+                "com.syu.carradio",
+                "com.fyt.hidebutton",
+                "com.fyt.screenbutton"
+        );
+        for (String pkg : additionalCarPkgs) {
+            BackgroundCleanupPolicy.PackageDescriptor desc =
+                    new BackgroundCleanupPolicy.PackageDescriptor(pkg, false, false, false, true);
+            assertFalse("Expected protected car pkg: " + pkg,
+                    BackgroundCleanupPolicy.evaluatePackage(
+                            desc, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                            Collections.singleton(pkg), HOMES, IME_A11Y).isEligible());
+        }
+
+        // System sharedUserId package MUST be protected even if user-facing
+        BackgroundCleanupPolicy.PackageDescriptor sharedUidPkg =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.example.oemhelper", false, false, false, true, true, false);
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_PROTECTED_CRITICAL,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        sharedUidPkg, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.singleton("com.example.oemhelper"), HOMES, IME_A11Y).disposition);
+
+        // Work profile / other user package MUST be protected conservatively
+        BackgroundCleanupPolicy.PackageDescriptor workProfilePkg =
+                new BackgroundCleanupPolicy.PackageDescriptor("com.example.workapp", false, false, false, true, false, true);
+        assertEquals(BackgroundCleanupPolicy.Disposition.SKIPPED_PROTECTED_CRITICAL,
+                BackgroundCleanupPolicy.evaluatePackage(
+                        workProfilePkg, BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS, OWN_PKG,
+                        Collections.singleton("com.example.workapp"), HOMES, IME_A11Y).disposition);
+    }
 }

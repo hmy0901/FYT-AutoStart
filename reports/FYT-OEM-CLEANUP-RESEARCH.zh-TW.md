@@ -70,3 +70,51 @@
    - **四類證據嚴格分列**：獨立統計 `TASK_REMOVED_CONFIRMED`、`PROCESS_GONE_CONFIRMED`、`STOPPED_FLAG_TRANSITION_CONFIRMED`（`false → true`）與 `USER_OBSERVED`，新增 `SELF_PRESERVATION_UNVERIFIED` 狀態。
    - **持久化序列 Checkpoint（`LaunchSequenceCheckpoint`）**：於清理與每個非冪等步驟前後同步寫入磁碟（含 `Settings.Global.BOOT_COUNT`、隊列指紋、deadline、狀態機），嚴格尊重 Android `force-stop` 語意（不設看門狗或規避復活），僅於合法重開或使用者確認後安全接續剩餘項目且絕不重複清理或重送媒體按鍵。
    - **Quickstep `com.android.launcher3` 無障礙升級 + 免電腦唯讀結構診斷**：升級 `RecentsCleanupAccessibilityService` 支援 `getWindows()` 多視窗掃描、Quickstep `TaskView` 階層語義比對、逐卡前後 `FLAG_STOPPED` 量測，並於「FYT 原廠清理診斷」內新增一鍵唯讀「掃描最近任務結構（不含私人內容）」，讓使用者免接電腦即可在車機上一次驗證「逐卡清理是否能移除卡片／觸發 `FLAG_STOPPED` 且保留 AutoStart 自身」並回傳 `com.android.launcher3` 的精確資源 ID 與動作清單！
+
+
+---
+
+## 7. Phase 3 更新：最新實車會話 `fytdiag-1798457317253`（2026-12-28 19:32）完整證據分析
+
+### 7.1 檔案來源與可重現性
+- 使用者於同一對話提供單一會話之機器資料與可讀摘要（註：目前 Debian 工作樹未存放該兩份原始檔，僅依本回合對話整理之完整數據分析，絕不宣稱已於 Debian 磁碟直接開啟原始檔，亦絕不將原始檔提交公開 Repo）：
+  - `FYT-OEM-Diag-20261228-1932.json`（29,001 bytes；SHA-256 `26e3c3cbf5f88fc1d2229849a1c3182f1970fea0211adcab2674203f3587334b`）
+  - `FYT-OEM-Diag-20261228-1932.txt`（8,224 bytes；SHA-256 `f633633d4f063927dbb26f28e2a80295ccd62a72381c10143c2f8821b96b76eb`）
+  - 會話編號：`fytdiag-1798457317253`（`fyt_oem_diag_v1`，`COMPLETED`，`1.3.0-beta.2.diag.2` / `versionCode = 10`）。
+
+### 7.2 與第一輪（14:44 `fytdiag-1798440212263`）之關鍵差異與嚴格推論邊界
+1. **組別 A（原廠「全部清除」）**：
+   - AutoStart 自身 PID：`17736 → 18406`（程序實例改變、診斷前測同步續接成功；嚴格證據為「PID 變化／重啟觀察」，不足以單獨斷言自身遭 `force-stop`）。
+   - `tw.com.ainvest.outpack`：`FLAG_STOPPED` `false → true`（1 筆確定 `STOPPED_FLAG_TRANSITION`）；**`com.metrolist.music` 維持 `false → false`**（與 14:44 兩筆皆翻轉不同，證明原廠全部清除亦**不保證**所有目標皆進入 `FLAG_STOPPED`）。
+   - 使用者目視卡片全部消失、重開呈冷啟動，列為 `USER_OBSERVED`，絕不併入自動確認數。
+   - **結論維持不變**：永久禁止自動化點擊「全部清除」，`FYT_OEM` 持續鎖定為 `SELF_PRESERVATION_UNVERIFIED`。
+2. **組別 B（`native_bg`）**：
+   - `cln-100001-1798457369052`：**候選 18、排除 212、嘗試 18、所有確認計數均為 0、未驗證 18、失敗 0、耗時 139ms**（與 14:44 之 22 筆不同，不可混用）；兩測試 App `FLAG_STOPPED` 皆 `false → false`、卡片未消失。
+   - 另查明 `CleanupResult.toJson()` 原僅截斷匯出前 60 筆 `items` 且未標註截斷旗標；Phase 3 已補上 `itemsTotalCount` 與 `itemsTruncated`，杜絕誤讀為完整逐包清單。
+3. **本階段最關鍵新證據：唯讀 Recents 結構掃描成功（`status=OK`, `nodeCount=9`）**：
+   - `capturedAtWallMs = 1798457553710`（晚於 A/B，非清理前後同瞬間快照）。
+   - `globalActionRecentsResult = true`，`activeWindowPackage = com.android.launcher3`，`recentsHostPackage = com.android.launcher3`。
+   - 觀測到 4 個視窗：`com.android.systemui` (`type=3`)、`tw.com.ainvest.outpack` (`type=3`)、**`com.syu.fourcamera2` (`type=3`)** 與 `com.android.launcher3` (`type=1`)。`windowId` 屬當次會話識別，絕不硬編碼；針對 `com.syu.fourcamera2`，Phase 3 已於 `FytLauncher3RecentsProfile.evaluateWindowSafety()` 實作依 `bounds`、`layer`、`active`、`focused` 判定之 fail-closed 安全閘門（若為作用中、大面積覆蓋或 `bounds` 未知一律立即中止清理）。
+   - 9 節點結構完整定位：
+     - 容器：`ListView com.android.launcher3:id/overview_panel`（`scroll=true; ACTION_SCROLL_BACKWARD`）
+     - 單卡：`FrameLayout <APP_CARD:tw.com.ainvest.outpack>` 與 `<APP_CARD:com.fyt.autostart>`，皆具 `ACTION_CLICK, CUSTOM_DISMISS_ACTION`；子節點為 `ImageView com.android.launcher3:id/task_split_screen`（硬封鎖，絕不誤觸）。
+     - 非卡片控制項：`TextView com.android.launcher3:id/recents_memoryinfo`、`FrameLayout com.android.launcher3:id/clear_all_item_view` 與 `Button com.android.launcher3:id/clear_all_button`（父子皆硬封鎖，即使遭錯標亦絕不執行）。
+
+### 7.3 `diag.2` 程式碼審計發現與 Android API 29 官方公開 API 核實
+1. **審計抓出 `diag.2` 掃描與執行不一致之缺陷**：
+   - `diag.2` 的 `collectRedactedStructureNodes()` 以 `contains("dismiss" | "close" | "remove" | "關閉" | "移除" | "清除")` 標記出 `CUSTOM_DISMISS_ACTION`，但 `findCardDismissActionId()` 卻僅做嚴格 `equals()`，一旦 Launcher3 自訂動作文字為「關閉應用程式」或「移除項目」即會無法派送！
+   - Phase 3 已將掃描與執行統一收斂至共用純 Java 模組 [RecentsCardIdentityResolver.java](file:///data/Antigravity/FYT-AutoStart/app/src/main/java/com/fyt/autostart/RecentsCardIdentityResolver.java) 與 [RecentsDismissActionResolver.java](file:///data/Antigravity/FYT-AutoStart/app/src/main/java/com/fyt/autostart/RecentsDismissActionResolver.java)：動態讀取 live `getActionList()`，接受標準 `ACTION_DISMISS` 或經嚴格單卡語義核可（且排除全部清除／分割／資訊／鎖定）之唯一自訂 dismiss 動作，絕不硬編碼 custom action ID，且於診斷輸出真實數值 `actionId` 與安全分類。
+2. **Android 官方 API 29 公開文件引用核實**：
+   - `AccessibilityNodeInfo.ACTION_DISMISS`（API 19+，`0x00100000` / `1048576`）、`AccessibilityNodeInfo.getActionList()`（API 21+）與 `performAction(int)` 均為 Android 公開 SDK 標準介面（`developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo`）。
+   - `AccessibilityService.getWindows()` 與 `AccessibilityWindowInfo`（`TYPE_APPLICATION=1`、`TYPE_INPUT_METHOD=2`、`TYPE_SYSTEM=3`、`TYPE_ACCESSIBILITY_OVERLAY=4`、`TYPE_SPLIT_SCREEN_DIVIDER=5`、`getBoundsInScreen()`、`getLayer()`、`isActive()`、`isFocused()`）在宣告 `canRetrieveWindowContent="true"` 與 `flagRetrieveInteractiveWindows` 下為 API 21–29 公開支援（`recents_cleanup_a11y_config.xml` 已正確宣告，且與 `AssistTriggerAccessibilityService` 完全隔離）。
+   - `ApplicationInfo.FLAG_STOPPED` 為公開套件狀態旗標：代表套件處於停止狀態（初始安裝或遭明確強制停止後），僅作獨立觀測指標，不等同驗證全部行程 PID 或證明特定 OEM API。
+
+### 7.4 Phase 3 已確認 vs 尚待實車確認矩陣
+
+| 項目 | 目前狀態 | 證據與處置 |
+|---|---|---|
+| Launcher3 `overview_panel` 公開無障礙可讀 | **已確認（實車 1932）** | `status=OK`, `nodeCount=9`；已封裝為 `FytLauncher3RecentsProfile` |
+| 全域「全部清除」父子 ID 與 `task_split_screen` 硬封鎖 | **已確認（實車 1932 + T02 單元測試）** | 永久禁止點擊 `clear_all_item_view` / `clear_all_button` / `task_split_screen` / `ACTION_CLICK` |
+| `CUSTOM_DISMISS_ACTION` 真實數值 ID、實際移除效果與 `FLAG_STOPPED` 反應 | **待實車確認（`diag.3` 首要補測）** | `diag.3` 唯讀掃描將輸出真實 `dismissActionId` 與 `dismissCategory`，停妥單卡試驗將獨立驗證前後卡片、`FLAG_STOPPED` 與 `ownPid` |
+| 無障礙設定過一段時間疑似消失之根因 | **暫未追根因（已預留可替換介面與 80 筆事件紀錄）** | 詳見 [ACCESSIBILITY-LIFECYCLE.zh-TW.md](ACCESSIBILITY-LIFECYCLE.zh-TW.md) |
+| 開機／ACC 自動觸發之可靠停車安全判斷 | **尚未具備（持續封鎖車機自動開啟最近任務）** | 僅限使用者主動停妥手動試驗；自動觸發安全略過並正常繼續啟動序列 |

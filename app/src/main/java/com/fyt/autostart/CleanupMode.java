@@ -150,6 +150,9 @@ public final class CleanupMode {
         public final Set<String> shizukuForceStopConsentedPackages;
         public final AtomicBoolean cancelFlag;
         public final long deadlineElapsedMs;
+        public final Set<String> explicitTargetPackages;
+        public final boolean parkedSafetyConfirmed;
+        public final int maxCardsPerSession;
 
         public CleanupRequest(long sessionToken,
                               String triggerSource,
@@ -161,6 +164,24 @@ public final class CleanupMode {
                               Set<String> shizukuForceStopConsentedPackages,
                               AtomicBoolean cancelFlag,
                               long deadlineElapsedMs) {
+            this(sessionToken, triggerSource, requestedMode, scope, launchQueue, userExcludedPackages,
+                    shizukuForceStopEnabled, shizukuForceStopConsentedPackages, cancelFlag,
+                    deadlineElapsedMs, Collections.emptySet(), false, 18);
+        }
+
+        public CleanupRequest(long sessionToken,
+                              String triggerSource,
+                              String requestedMode,
+                              String scope,
+                              List<LaunchItem> launchQueue,
+                              Set<String> userExcludedPackages,
+                              boolean shizukuForceStopEnabled,
+                              Set<String> shizukuForceStopConsentedPackages,
+                              AtomicBoolean cancelFlag,
+                              long deadlineElapsedMs,
+                              Set<String> explicitTargetPackages,
+                              boolean parkedSafetyConfirmed,
+                              int maxCardsPerSession) {
             this.sessionToken = sessionToken;
             this.triggerSource = triggerSource == null ? "" : triggerSource;
             this.requestedMode = normalize(requestedMode);
@@ -174,6 +195,11 @@ public final class CleanupMode {
                     ? Collections.emptySet() : Collections.unmodifiableSet(shizukuForceStopConsentedPackages);
             this.cancelFlag = cancelFlag == null ? new AtomicBoolean(false) : cancelFlag;
             this.deadlineElapsedMs = deadlineElapsedMs;
+            this.explicitTargetPackages = explicitTargetPackages == null
+                    ? Collections.emptySet()
+                    : Collections.unmodifiableSet(new java.util.LinkedHashSet<>(explicitTargetPackages));
+            this.parkedSafetyConfirmed = parkedSafetyConfirmed;
+            this.maxCardsPerSession = Math.max(1, Math.min(18, maxCardsPerSession));
         }
     }
 
@@ -508,6 +534,8 @@ public final class CleanupMode {
                     arr.put(io);
                 }
                 obj.put("items", arr);
+                obj.put("itemsTotalCount", items.size());
+                obj.put("itemsTruncated", items.size() > limit);
             } catch (JSONException ignored) {
             }
             return obj;

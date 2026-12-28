@@ -1,9 +1,8 @@
-# FYT-AutoStart v1.3.0-beta.3（第二階段）手機實測驗收清單（Galaxy S25 Ultra Android 17 / Tab S9）
+# FYT-AutoStart v1.3.0-beta.3（Phase 3）手機實測驗收清單（Galaxy S25 Ultra Android 17 / Tab S9）
 
 > **誠實狀態聲明**：
-> - 先前使用者於 **Samsung Galaxy S25 Ultra（Android 17 / One UI）** 回報 `v1.3.0-beta.1` 清理失敗（根因：Android 14+ 限制 `killBackgroundProcesses()` 僅能作用於自身套件）。
-> - 本機開發環境無實體 Android 17 / One UI 裝置，所有手機端實測項目仍維持 **「待實測（UNVERIFIED）」**，本階段絕不宣稱手機端已恢復背景清理。
-> - 第二階段針對手機端之增量保護與回歸重點包括：4 類分開證據呈現、強化系統／助理／相機／驗證器保護名單、持久化檢查點安全恢復、以及 `diag.2` 新增之 OTA 診斷版本過濾。
+> - 本機開發環境無實體 **Samsung Galaxy S25 Ultra（Android 17 / One UI）** 或 **Tab S9** 裝置，下列所有手機實機項目維持 **`NOT_TESTED`**，絕不模擬 One UI OEM 行為或宣稱手機端已恢復原生清理。
+> - Phase 3 新增之 `FytLauncher3RecentsProfile` 僅在偵測到 `com.android.launcher3` 且存在 `com.android.launcher3:id/overview_panel` 時啟用，**絕不硬套 One UI 或其他手機 ROM**；Android 14+ 仍嚴格拒絕誤報 `native_bg` 清理成功。
 
 ---
 
@@ -12,20 +11,18 @@
 | 項目 | 紀錄值 |
 |---|---|
 | 測試日期 / 時間 | |
-| 裝置型號 | `[ ] Galaxy S25 Ultra` / `[ ] Galaxy Tab S9` / `[ ] 其他：______` |
-| Android 版本 / API / One UI 版本 | |
-| 測試 APK | `FYT-AutoStart-v1.3.0-beta.2.diag.2.apk`（`versionCode=10`）或後續正式 `v1.3.0-beta.3` |
-| 選用授權狀態 | 獨立清理無障礙：`[ ]` / 使用情況存取：`[ ]` / Shizuku：`[ ]` |
+| 裝置型號 / Android / One UI | `[ ] Galaxy S25 Ultra (Android 17)` / `[ ] Galaxy Tab S9` / `[ ] 其他：______` |
+| 測試 APK | `FYT-AutoStart-v1.3.0-beta.2.diag.3.apk`（`versionCode = 11`）或後續正式 `v1.3.0-beta.3` |
+| 選用授權狀態 | 獨立清理無障礙（授權／連線）：`___ / ___`｜使用情況存取：`[ ]`｜Shizuku：`[ ]` |
 
 ---
 
-## 2. 手機端驗證與回歸重點
+## 2. 手機端驗證與回歸清單
 
-| 編號 | 測試項目 | 預期結果 | 實測結果 | 備註 |
+| 編號 | 測試項目 | 預期結果 | 狀態 | 備註 |
 |---|---|---|---|---|
-| P-01 | FYT 原廠模式在非 FYT 手機上之誠實狀態 | 於「清理詳細設定」中，「FYT 原廠清理（依裝置支援）」顯示 **`[非 FYT 裝置]` 且停用不可選**，不影響手機既有模式 | `[ ] PASS` `[ ] FAIL` `[ ] UNVERIFIED` | |
-| P-02 | 原生模式在 Android 14–17 誠實標示不支援 | 顯示系統受限不呼叫無效 API；自動模式在未授權其他後端時回報需授權並正常繼續啟動序列 | `[ ] PASS` `[ ] FAIL` `[ ] UNVERIFIED` | |
-| P-03 | 獨立最近任務無障礙（`recents_a11y`）在 One UI 之強化驗證 | 僅於最近任務視窗（含 `getWindows()` 多視窗回退）仍可讀且卡片確認消失時才計入 **`任務移除確認（RECENTS）`**，另獨立記錄 `FLAG_STOPPED` 轉變；絕不點擊「全部關閉／全部清除」 | `[ ] PASS` `[ ] FAIL` `[ ] UNVERIFIED` | 清理前卡片：<br>清理後卡片：<br>診斷回報： |
-| P-04 | 選用 Shizuku（`shizuku`）之 PID 前後分類 | 原本無執行中程序之 App 標記 `SKIPPED_NOT_RUNNING`；僅原存在 PID 且清理後消失才計 **`程序回收確認（PROCESS）`**；重啟為新 PID 則標記 `PROCESS_RESTARTED_OBSERVED` | `[ ] PASS` `[ ] FAIL` `[ ] SKIP` `[ ] UNVERIFIED` | |
-| P-05 | 檢查點恢復卡片與免電腦最近任務掃描 UI（直向手機／大字體） | `cardCheckpointRecovery` 無中斷時隱藏，中斷時清楚提示且不自動重跑清理；「FYT 原廠清理診斷」抽屜在直向手機捲動與按鈕完整無裁切（API 29 模擬器 `360dp` + `fontScale 1.15` 已驗；實機待驗） | `[ ] PASS` `[ ] FAIL` `[ ] UNVERIFIED` | |
-| P-06 | 原簽章覆蓋升級、隱私安全診斷匯出與 OTA 分流 | 覆蓋升級保留設定；匯出報告分列任務移除／程序回收／stopped 轉變／未驗證數；`diag.2` 內建 `isDiagnosticOnlyVersion()` 過濾且關閉 Beta 不強制降級 | `[ ] PASS` `[ ] FAIL` `[ ] UNVERIFIED` | |
+| P3-01 | 非 FYT 手機不誤套 FYT Launcher3 Profile | 「FYT 原廠清理」維持 `[非 FYT 裝置]` 停用；`FytLauncher3RecentsProfile` 不套用至 One UI，僅依通用 AOSP／公開標準 `ACTION_DISMISS` 條件評估，不符合即 fail-closed | `NOT_TESTED` | |
+| P3-02 | Android 14–17 誠實標示 `native_bg` 系統受限 | 不呼叫無效 API、不誤報成功；未授權其他後端時自動跳過清理並正常執行原啟動序列 | `NOT_TESTED` | |
+| P3-03 | 權限中心「無障礙授權／服務連線」獨立顯示與「重新檢查狀態」 | 授權與連線兩狀態分開呈現、不干擾 Gemini 語音無障礙（`canRetrieveWindowContent=false`） | `NOT_TESTED` | |
+| P3-04 | 獨立逐卡無障礙（`recents_a11y`）與選用 Shizuku 回歸 | 絕不點「全部關閉／全部清除」；嚴格分開記錄 RECENTS / PROCESS / `FLAG_STOPPED` / 未驗證數；Shizuku 不自動作為無障礙失效替代方案 | `NOT_TESTED` | |
+| P3-05 | 同簽章覆蓋升級、直向 `360dp` 大字體 UI 與 OTA 分流 | 覆蓋升級保留原設定；清理詳細設定與權限中心在大字體下無裁切；關閉 Beta 不降級至 `v1.2.3` | `NOT_TESTED` | |

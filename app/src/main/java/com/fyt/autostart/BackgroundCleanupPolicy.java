@@ -76,7 +76,21 @@ public final class BackgroundCleanupPolicy {
             "com.google.android.packageinstaller",
             "com.google.android.permissioncontroller",
             "com.fyt.darkmode",
+            "com.fyt.hidebutton",
+            "com.fyt.screenbutton",
             "com.fvsm.camera",
+            "com.syu.ms",
+            "com.syu.fourcamera2",
+            "com.syu.canbus",
+            "com.syu.canbusdvr",
+            "com.syu.bt",
+            "com.syu.steer",
+            "com.syu.av",
+            "com.syu.carlink",
+            "com.syu.frontvideo",
+            "com.syu.rightcamera",
+            "com.syu.radio",
+            "com.syu.carradio",
             "moe.shizuku.privileged.api"
     ));
 
@@ -171,7 +185,14 @@ public final class BackgroundCleanupPolicy {
             "darkmode",
             "dsp",
             "frontvideo",
-            "backvideo"
+            "backvideo",
+            "fourcamera",
+            "fourcamera2",
+            "rightcamera",
+            "carradio",
+            "canbusdvr",
+            "hidebutton",
+            "screenbutton"
     ));
 
     /**
@@ -214,14 +235,24 @@ public final class BackgroundCleanupPolicy {
         public final boolean isUpdatedSystemApp;
         public final boolean isPersistent;
         public final boolean hasLauncherActivity;
+        public final boolean hasSystemSharedUid;
+        public final boolean isNonPrimaryUserOrWorkProfile;
 
         public PackageDescriptor(String packageName, boolean isSystemApp, boolean isUpdatedSystemApp,
                                  boolean isPersistent, boolean hasLauncherActivity) {
+            this(packageName, isSystemApp, isUpdatedSystemApp, isPersistent, hasLauncherActivity, false, false);
+        }
+
+        public PackageDescriptor(String packageName, boolean isSystemApp, boolean isUpdatedSystemApp,
+                                 boolean isPersistent, boolean hasLauncherActivity,
+                                 boolean hasSystemSharedUid, boolean isNonPrimaryUserOrWorkProfile) {
             this.packageName = packageName == null ? "" : packageName.trim();
             this.isSystemApp = isSystemApp;
             this.isUpdatedSystemApp = isUpdatedSystemApp;
             this.isPersistent = isPersistent;
             this.hasLauncherActivity = hasLauncherActivity;
+            this.hasSystemSharedUid = hasSystemSharedUid;
+            this.isNonPrimaryUserOrWorkProfile = isNonPrimaryUserOrWorkProfile;
         }
     }
 
@@ -389,6 +420,14 @@ public final class BackgroundCleanupPolicy {
             return new CleanupDecision(name, Disposition.SKIPPED_PERSISTENT, "persistent_flag");
         }
 
+        if (pkg.hasSystemSharedUid) {
+            return new CleanupDecision(name, Disposition.SKIPPED_PROTECTED_CRITICAL, "system_shared_uid");
+        }
+
+        if (pkg.isNonPrimaryUserOrWorkProfile) {
+            return new CleanupDecision(name, Disposition.SKIPPED_PROTECTED_CRITICAL, "work_profile_or_other_user");
+        }
+
         if (homeLauncherPackages != null && homeLauncherPackages.contains(name)) {
             return new CleanupDecision(name, Disposition.SKIPPED_HOME_LAUNCHER, "home_launcher");
         }
@@ -543,6 +582,7 @@ public final class BackgroundCleanupPolicy {
         Set<String> launcherPackages = queryLauncherActivityPackages(pm);
 
         List<PackageDescriptor> installed = new ArrayList<>();
+        int myUserId = android.os.Process.myUid() / 100000;
         List<ApplicationInfo> apps = pm.getInstalledApplications(0);
         if (apps != null) {
             for (ApplicationInfo ai : apps) {
@@ -551,8 +591,12 @@ public final class BackgroundCleanupPolicy {
                 boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
                 boolean isPersistent = (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
                 boolean hasLauncher = launcherPackages.contains(ai.packageName);
+                int pkgUserId = ai.uid / 100000;
+                boolean otherUser = (pkgUserId != myUserId);
+                boolean sharedSysUid = isSystemSharedUidPackage(pm, ai.packageName, ai.uid);
                 installed.add(new PackageDescriptor(
-                        ai.packageName, isSystem, isUpdatedSystem, isPersistent, hasLauncher));
+                        ai.packageName, isSystem, isUpdatedSystem, isPersistent, hasLauncher,
+                        sharedSysUid, otherUser));
             }
         }
 
@@ -839,11 +883,29 @@ public final class BackgroundCleanupPolicy {
         return admins;
     }
 
+    private static boolean isSystemSharedUidPackage(PackageManager pm, String packageName, int uid) {
+        int appId = uid % 100000;
+        if (appId > 0 && appId < 10000) {
+            // Core OS / phone / system / radio / bluetooth / nfc / shell UIDs
+            return true;
+        }
+        try {
+            android.content.pm.PackageInfo pi = pm.getPackageInfo(packageName, 0);
+            if (pi != null && pi.sharedUserId != null) {
+                String su = pi.sharedUserId.trim().toLowerCase(Locale.US);
+                return su.startsWith("android.uid.") || su.contains("system")
+                        || su.contains("syu") || su.contains("fyt");
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     /**
      * Best-effort detection of currently foreground package (only when Usage Access is granted)
      * so we avoid disrupting an app the user is actively interacting with.
      */
-    private static Set<String> queryRecentlyActiveForegroundPackages(Context context) {
+    public static Set<String> queryRecentlyActiveForegroundPackages(Context context) {
         Set<String> active = new HashSet<>();
         if (!AppLaunchReliabilityHelper.hasUsageStatsPermission(context)) {
             return active;

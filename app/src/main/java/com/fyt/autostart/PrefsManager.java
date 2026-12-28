@@ -389,6 +389,34 @@ public final class PrefsManager {
                 .append(", Usage Access: ").append(AppLaunchReliabilityHelper.hasUsageStatsPermission(context))
                 .append("\n\n");
 
+        RecentsAccessibilityGateway recentsGw = AndroidRecentsAccessibilityGateway.getGateway(context);
+        if (recentsGw != null) {
+            RecentsAccessibilityGateway.AccessibilityHealth h = recentsGw.snapshot();
+            sb.append("=== 獨立最近任務無障礙狀態與生命週期 ===\n");
+            sb.append("無障礙授權: ").append(h.authorization.name())
+                    .append(" (").append(h.getAuthorizationLabel()).append(")")
+                    .append("｜服務連線: ").append(h.connection.name())
+                    .append(" (").append(h.getConnectionLabel()).append(")\n");
+            sb.append("會話狀態: ").append(h.session.name())
+                    .append("｜gen=").append(h.serviceGeneration)
+                    .append("｜ownPid=").append(h.ownPid)
+                    .append("｜矛盾/未知=").append(h.hasContradictionOrUnknown()).append('\n');
+            sb.append("最近事件來源: ").append(h.lastEventSource)
+                    .append("｜原因: ").append(h.lastReason).append('\n');
+            List<RecentsAccessibilityGateway.LifecycleEvent> evs = recentsGw.getRecentLifecycleEvents();
+            int startIdx = Math.max(0, evs.size() - 15);
+            for (int i = evs.size() - 1; i >= startIdx; i--) {
+                RecentsAccessibilityGateway.LifecycleEvent ev = evs.get(i);
+                sb.append("  * ").append(ev.eventType)
+                        .append(" auth=").append(ev.authBefore.name()).append("->").append(ev.authAfter.name())
+                        .append(" conn=").append(ev.connBefore.name()).append("->").append(ev.connAfter.name())
+                        .append(" gen=").append(ev.serviceGeneration)
+                        .append(" pid=").append(ev.pidBefore).append("->").append(ev.pidAfter)
+                        .append(" (").append(ev.reason).append(")\n");
+            }
+            sb.append('\n');
+        }
+
         CleanupMode.CleanupResult last = getLastCleanupResult(context);
         sb.append("=== 最近一次清理結果 ===\n");
         if (last == null) {

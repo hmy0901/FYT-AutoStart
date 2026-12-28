@@ -120,17 +120,55 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingStart="32dp"
-                android:paddingBottom="6dp"
+                android:paddingBottom="4dp"
                 android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
+            <TextView
+                android:id="@+id/tvRecentsA11yHealthSeparate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/bg_pill_tonal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
+                android:text="無障礙授權：檢查中｜服務連線：檢查中"
+                android:textAppearance="@style/TextAppearance.Fyt.Caption"
+                android:textColor="@color/md_on_surface" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="6dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnGrantRecentsA11y"
+                    style="@style/Widget.Fyt.Button.Tonal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="無障礙設定" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRecheckRecentsA11y"
+                    style="@style/Widget.Fyt.Button.Outlined"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="重新檢查狀態" />
+            </LinearLayout>
+
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnGrantRecentsA11y"
-                style="@style/Widget.Fyt.Button.Tonal"
-                android:layout_width="wrap_content"
+                android:id="@+id/btnTestSingleCardFromSheet"
+                style="@style/Widget.Fyt.Button.Filled"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="32dp"
                 android:layout_marginBottom="8dp"
-                android:text="前往開啟獨立清理無障礙" />
+                android:text="安全停車逐卡測試（先試 1 張無害 App）" />
 
             <RadioButton
                 android:id="@+id/rbModeShizuku"

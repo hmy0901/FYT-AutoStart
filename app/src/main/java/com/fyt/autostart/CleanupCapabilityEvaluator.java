@@ -32,6 +32,7 @@ public final class CleanupCapabilityEvaluator {
         public final boolean shizukuForceStopEnabled;
         public final FytOemEnvironmentInspector.FytRomStatus fytRomStatus;
         public final String fytRomSummary;
+        public final RecentsAccessibilityGateway.AccessibilityHealth recentsHealth;
 
         /**
          * Backward-compatible 10-arg constructor (defaults FYT OEM status to NOT_FYT_DEVICE).
@@ -53,7 +54,8 @@ public final class CleanupCapabilityEvaluator {
                     isCarHeadUnit
                             ? FytOemEnvironmentInspector.FytRomStatus.OEM_INTERFACE_NOT_VERIFIED
                             : FytOemEnvironmentInspector.FytRomStatus.NOT_FYT_DEVICE,
-                    "");
+                    "",
+                    null);
         }
 
         public DeviceEnvironment(int apiLevel,
@@ -68,6 +70,25 @@ public final class CleanupCapabilityEvaluator {
                                  boolean shizukuForceStopEnabled,
                                  FytOemEnvironmentInspector.FytRomStatus fytRomStatus,
                                  String fytRomSummary) {
+            this(apiLevel, isCarHeadUnit, triggerSource, screenLockedOrOff,
+                    recentsA11yEnabledInSettings, recentsA11yConnected,
+                    shizukuInstalled, shizukuBinderAlive, shizukuPermissionGranted,
+                    shizukuForceStopEnabled, fytRomStatus, fytRomSummary, null);
+        }
+
+        public DeviceEnvironment(int apiLevel,
+                                 boolean isCarHeadUnit,
+                                 String triggerSource,
+                                 boolean screenLockedOrOff,
+                                 boolean recentsA11yEnabledInSettings,
+                                 boolean recentsA11yConnected,
+                                 boolean shizukuInstalled,
+                                 boolean shizukuBinderAlive,
+                                 boolean shizukuPermissionGranted,
+                                 boolean shizukuForceStopEnabled,
+                                 FytOemEnvironmentInspector.FytRomStatus fytRomStatus,
+                                 String fytRomSummary,
+                                 RecentsAccessibilityGateway.AccessibilityHealth recentsHealth) {
             this.apiLevel = apiLevel;
             this.isCarHeadUnit = isCarHeadUnit;
             this.triggerSource = triggerSource == null ? "" : triggerSource;
@@ -81,6 +102,7 @@ public final class CleanupCapabilityEvaluator {
             this.fytRomStatus = fytRomStatus == null
                     ? FytOemEnvironmentInspector.FytRomStatus.NOT_FYT_DEVICE : fytRomStatus;
             this.fytRomSummary = fytRomSummary == null ? "" : fytRomSummary;
+            this.recentsHealth = recentsHealth;
         }
     }
 
@@ -261,7 +283,18 @@ public final class CleanupCapabilityEvaluator {
                         false,
                         CleanupMode.ACTION_KIND_RECENTS_REMOVE,
                         "車機自動模式停用",
-                        "為避免行車或倒車影像期間搶前景，車機自動開機序列不執行最近任務 UI 操作；請於安全停車時手動測試。");
+                        "未有可靠停車訊號前，車機自動開機／喚醒不開啟最近任務介面；請於車輛完全停妥後手動安全測試。");
+            }
+            if (env.recentsHealth != null && env.recentsHealth.hasContradictionOrUnknown()) {
+                return new BackendAssessment(
+                        CleanupMode.RECENTS_A11Y,
+                        CleanupMode.BackendStatus.BLOCKED_SAFETY_GUARD,
+                        false,
+                        CleanupMode.ACTION_KIND_RECENTS_REMOVE,
+                        "狀態未確認",
+                        "無障礙授權（" + env.recentsHealth.getAuthorizationLabel()
+                                + "）與服務連線（" + env.recentsHealth.getConnectionLabel()
+                                + "）狀態不一致或無法讀取，已安全暫停操作。");
             }
             if (!env.recentsA11yEnabledInSettings && !env.recentsA11yConnected) {
                 return new BackendAssessment(
@@ -269,8 +302,8 @@ public final class CleanupCapabilityEvaluator {
                         CleanupMode.BackendStatus.PERMISSION_REQUIRED,
                         false,
                         CleanupMode.ACTION_KIND_RECENTS_REMOVE,
-                        "需要無障礙授權",
-                        "請至系統無障礙設定開啟獨立的「FYT 最近任務清理輔助」（不影響既有 Gemini 語音服務）。");
+                        "無障礙未授權",
+                        "無障礙授權：未授權｜服務連線：未連線。請至系統無障礙設定手動開啟「FYT 最近任務清理輔助」（獨立於 Gemini 語音）。");
             }
             if (!env.recentsA11yConnected) {
                 return new BackendAssessment(
@@ -278,16 +311,19 @@ public final class CleanupCapabilityEvaluator {
                         CleanupMode.BackendStatus.BACKEND_OFFLINE,
                         false,
                         CleanupMode.ACTION_KIND_RECENTS_REMOVE,
-                        "服務未連線",
-                        "無障礙設定已啟用但服務尚未連線，請重新開啟無障礙服務後再試。");
+                        "已授權但未連線",
+                        "無障礙授權：已授權｜服務連線：未連線。執行前將略過清理不阻礙啟動；請手動重新檢查或至系統無障礙確認。");
             }
+            String recentsDesc = env.isCarHeadUnit
+                    ? "無障礙授權：已授權｜服務連線：已連線。FYT 逐卡診斷候選（僅停妥手動測試、絕不點全部清除）；是否停止程序須依 FLAG_STOPPED／獨立進程證據，不保證等效原廠。"
+                    : "無障礙授權：已授權｜服務連線：已連線。僅於清理期間逐張移除可辨識且未受保護的最近任務卡片（僅 RECENTS 效果，不等同終止程序）。";
             return new BackendAssessment(
                     CleanupMode.RECENTS_A11Y,
                     CleanupMode.BackendStatus.AVAILABLE,
                     true,
                     CleanupMode.ACTION_KIND_RECENTS_REMOVE,
-                    "已授權可用",
-                    "僅於清理期間逐張移除可辨識且未受保護的最近任務卡片（僅 RECENTS 效果，不等同終止程序）。");
+                    env.isCarHeadUnit ? "已連線（停妥手動診斷）" : "已授權可用",
+                    recentsDesc);
         }
 
         if (CleanupMode.SHIZUKU.equals(modeId)) {

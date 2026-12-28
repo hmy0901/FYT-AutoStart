@@ -172,12 +172,12 @@
                 android:text="完成對照紀錄" />
         </LinearLayout>
 
-        <!-- Zero-PC Read-Only Recents UI Structure Diagnostic -->
+        <!-- Zero-PC Read-Only Recents UI Structure Diagnostic & Safe Single-Card Trial -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="免電腦唯讀檢視｜掃描原廠最近任務結構（第二階段）"
+            android:text="免電腦安全驗證｜最近任務結構掃描與單卡測試（Phase 3）"
             android:textAppearance="@style/TextAppearance.Fyt.Body"
             android:textStyle="bold" />
 
@@ -185,7 +185,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="停妥車輛並開啟獨立「FYT 最近任務清理輔助」後，可單次唯讀記錄原廠最近任務視窗與卡片動作節點，絕不點擊「全部清除」且不記錄私人螢幕文字。"
+            android:text="停妥車輛且無倒車影像時，可免電腦掃描原廠最近任務結構（唯讀去識別），並對您指定的 1 張無害 App 卡片執行逐卡測試；絕不點擊「全部清除」且不記錄私人螢幕文字。"
             android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
         <TextView
@@ -193,7 +193,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="尚未掃描原廠最近任務結構"
+            android:text="無障礙授權：檢查中｜服務連線：檢查中"
             android:textAppearance="@style/TextAppearance.Fyt.Caption"
             android:textColor="@color/md_primary" />
 
@@ -204,6 +204,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="掃描原廠最近任務結構（唯讀）" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFytDiagSingleCardTrial"
+            style="@style/Widget.Fyt.Button.Filled"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="安全停車逐卡測試（先試 1 張無害 App）" />
 
         <!-- Step 4: Inspect, Export JSON & TXT, or Delete -->
         <TextView

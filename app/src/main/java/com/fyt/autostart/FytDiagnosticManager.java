@@ -104,10 +104,23 @@ public final class FytDiagnosticManager {
         List<LaunchItem> queue = PrefsManager.getLaunchQueue(context);
         session.launchQueueCount = queue.size();
         session.launchQueueAppPackages = new ArrayList<>(BackgroundCleanupPolicy.extractQueueAppPackages(queue));
+        int nonAppCount = 0;
+        for (LaunchItem li : queue) {
+            if (li != null && !LaunchItem.TYPE_APP.equals(li.getType())) nonAppCount++;
+        }
+        session.launchQueueNonAppCount = nonAppCount;
         session.excludedPackagesCount = PrefsManager.getCleanupExcludedPackages(context).size();
         session.usageAccessGranted = AppLaunchReliabilityHelper.hasUsageStatsPermission(context);
-        session.recentsA11yEnabled = RecentsCleanupAccessibilityService.isEnabledInSettings(context);
-        session.recentsA11yConnected = RecentsCleanupAccessibilityService.isConnected();
+        RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(context);
+        if (gw != null) {
+            RecentsAccessibilityGateway.AccessibilityHealth h = gw.snapshot();
+            session.recentsA11yEnabled = h.authorization == RecentsAccessibilityGateway.AuthorizationState.GRANTED;
+            session.recentsA11yConnected = h.connection == RecentsAccessibilityGateway.ConnectionState.CONNECTED;
+            session.recentsA11yHealthJson = buildAccessibilityLifecycleSnapshotJson(gw, h).toString();
+        } else {
+            session.recentsA11yEnabled = RecentsCleanupAccessibilityService.isEnabledInSettings(context);
+            session.recentsA11yConnected = RecentsCleanupAccessibilityService.isConnected();
+        }
         session.assistA11yEnabled = AssistTriggerAccessibilityService.isServiceEnabled(context);
         session.shizukuInstalled = ShizukuCleanupBackend.isShizukuInstalled(context);
         session.shizukuBinderAlive = ShizukuCleanupBackend.isBinderAlive();
@@ -228,8 +241,71 @@ public final class FytDiagnosticManager {
             session.stage = FytCleanupDiagnosticSession.STAGE_OEM_CLEAN_DONE;
         }
         session.recentsUiStructureJson = structureJson.toString();
+        refreshAccessibilityLifecycleIntoSession(context, session);
         saveSessionSync(context, session);
         return session;
+    }
+
+    /**
+     * Saves Phase 3 per-card trial telemetry and refreshed accessibility health into the diagnostic
+     * session (creates a lightweight session automatically if none existed, so the user does NOT
+     * need to re-run Phase 1 OEM Clear All!).
+     */
+    public static FytCleanupDiagnosticSession savePerCardTrialTelemetry(
+            Context context, org.json.JSONObject trialJson) {
+        if (context == null || trialJson == null) return null;
+        FytCleanupDiagnosticSession session = loadSession(context);
+        if (session == null || session.startedWallTimeMs <= 0L) {
+            session = startOemBaseline(context, Collections.emptyList());
+            session.stage = FytCleanupDiagnosticSession.STAGE_OEM_CLEAN_DONE;
+        }
+        session.perCardTrialJson = trialJson.toString();
+        refreshAccessibilityLifecycleIntoSession(context, session);
+        saveSessionSync(context, session);
+        return session;
+    }
+
+    /**
+     * Captures current separated Recents A11y authorization/connection health and bounded lifecycle
+     * events even when the accessibility service is disabled or disconnected.
+     */
+    public static FytCleanupDiagnosticSession refreshAccessibilityLifecycleSnapshot(Context context) {
+        if (context == null) return null;
+        FytCleanupDiagnosticSession session = loadSession(context);
+        if (session == null || session.startedWallTimeMs <= 0L) {
+            session = startOemBaseline(context, Collections.emptyList());
+            session.stage = FytCleanupDiagnosticSession.STAGE_OEM_CLEAN_DONE;
+        }
+        refreshAccessibilityLifecycleIntoSession(context, session);
+        saveSessionSync(context, session);
+        return session;
+    }
+
+    private static void refreshAccessibilityLifecycleIntoSession(
+            Context context, FytCleanupDiagnosticSession session) {
+        RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(context);
+        if (gw != null && session != null) {
+            RecentsAccessibilityGateway.AccessibilityHealth h = gw.snapshot();
+            session.recentsA11yEnabled = h.authorization == RecentsAccessibilityGateway.AuthorizationState.GRANTED;
+            session.recentsA11yConnected = h.connection == RecentsAccessibilityGateway.ConnectionState.CONNECTED;
+            session.recentsA11yHealthJson = buildAccessibilityLifecycleSnapshotJson(gw, h).toString();
+        }
+    }
+
+    public static org.json.JSONObject buildAccessibilityLifecycleSnapshotJson(
+            RecentsAccessibilityGateway gw,
+            RecentsAccessibilityGateway.AccessibilityHealth health) {
+        org.json.JSONObject obj = new org.json.JSONObject();
+        try {
+            if (health != null) {
+                obj.put("currentHealth", health.toJson());
+            }
+            if (gw != null) {
+                obj.put("lifecycleEvents", gw.exportLifecycleEventsJson());
+            }
+        } catch (org.json.JSONException ignored) {
+        }
+        return obj;
     }
 
     /**

@@ -200,6 +200,13 @@
                             android:layout_weight="1"
                             android:text="權限中心"
                             android:textAppearance="@style/TextAppearance.Fyt.SectionTitle" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRefreshPermissions"
+                            style="@style/Widget.Fyt.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="重新檢查狀態" />
                     </LinearLayout>
 
                     <TextView

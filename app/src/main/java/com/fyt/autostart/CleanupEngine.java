@@ -53,19 +53,29 @@ public final class CleanupEngine {
         boolean isCarHeadUnit = BackgroundCleanupPolicy.isLikelyCarHeadUnit(context)
                 || fytAssessment.isFytHeadUnitDetected;
 
+        RecentsAccessibilityGateway gateway = AndroidRecentsAccessibilityGateway.getGateway(context);
+        RecentsAccessibilityGateway.AccessibilityHealth health = gateway != null ? gateway.snapshot() : null;
+        boolean recentsEnabled = health != null
+                ? health.authorization == RecentsAccessibilityGateway.AuthorizationState.GRANTED
+                : RecentsCleanupAccessibilityService.isEnabledInSettings(context);
+        boolean recentsConnected = health != null
+                ? health.connection == RecentsAccessibilityGateway.ConnectionState.CONNECTED
+                : RecentsCleanupAccessibilityService.isConnected();
+
         return new CleanupCapabilityEvaluator.DeviceEnvironment(
                 Build.VERSION.SDK_INT,
                 isCarHeadUnit,
                 triggerSource,
                 lockedOrOff,
-                RecentsCleanupAccessibilityService.isEnabledInSettings(context),
-                RecentsCleanupAccessibilityService.isConnected(),
+                recentsEnabled,
+                recentsConnected,
                 ShizukuCleanupBackend.isShizukuInstalled(context),
                 ShizukuCleanupBackend.isBinderAlive(),
                 ShizukuCleanupBackend.isPermissionGranted(),
                 PrefsManager.isShizukuForceStopEnabled(context),
                 fytAssessment.status,
-                fytAssessment.romSummary);
+                fytAssessment.romSummary,
+                health);
     }
 
     public static CleanupCapabilityEvaluator.ResolutionResult resolveForDevice(
@@ -86,6 +96,46 @@ public final class CleanupEngine {
                 inspectEnvironment(context, request.triggerSource);
         CleanupCapabilityEvaluator.ResolutionResult resolution =
                 CleanupCapabilityEvaluator.resolve(request.requestedMode, env);
+
+        // If user explicitly requested RECENTS_A11Y manually and authorization is GRANTED but OS binding
+        // is temporarily reconnecting, allow bounded natural awaitReady() via replaceable gateway/policy.
+        if (!resolution.hasRunnableBackend()
+                && CleanupMode.RECENTS_A11Y.equals(request.requestedMode)
+                && resolution.status == CleanupMode.BackendStatus.BACKEND_OFFLINE
+                && LaunchSequenceCoordinator.SOURCE_MANUAL_TEST.equals(
+                        LaunchSequenceCoordinator.normalizeSource(request.triggerSource))) {
+            RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(context);
+            AccessibilityRecoveryPolicy policy = AndroidRecentsAccessibilityGateway.getRecoveryPolicy();
+            if (gw != null && policy != null && env.recentsHealth != null) {
+                AccessibilityRecoveryPolicy.RecoveryDecision recDec = policy.evaluate(
+                        env.recentsHealth,
+                        new AccessibilityRecoveryPolicy.TriggerContext(
+                                request.triggerSource, true, env.isCarHeadUnit,
+                                request.parkedSafetyConfirmed, false));
+                if (recDec.action == AccessibilityRecoveryPolicy.RecoveryAction.AWAIT_NATURAL_RECONNECT
+                        && recDec.maxWaitMs > 0L) {
+                    long waitDeadline = Math.min(
+                            request.deadlineElapsedMs > 0L ? request.deadlineElapsedMs : Long.MAX_VALUE,
+                            SystemClock.elapsedRealtime() + recDec.maxWaitMs);
+                    final boolean[] becameReady = new boolean[]{false};
+                    gw.awaitReady(waitDeadline, request.cancelFlag, new RecentsAccessibilityGateway.ReadyCallback() {
+                        @Override
+                        public void onReady(RecentsAccessibilityGateway.AccessibilityHealth h) {
+                            becameReady[0] = h != null && h.isAuthorizedAndConnected();
+                        }
+
+                        @Override
+                        public void onUnavailable(RecentsAccessibilityGateway.AccessibilityHealth h, String reasonCode) {
+                            becameReady[0] = false;
+                        }
+                    });
+                    if (becameReady[0]) {
+                        env = inspectEnvironment(context, request.triggerSource);
+                        resolution = CleanupCapabilityEvaluator.resolve(request.requestedMode, env);
+                    }
+                }
+            }
+        }
 
         CleanupMode.CleanupResult result;
         if (!resolution.hasRunnableBackend()) {

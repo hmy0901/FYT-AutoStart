@@ -61,9 +61,13 @@ public class SequentialLaunchService extends Service {
     public static final String ACTION_STOP_SERVICE = "com.fyt.autostart.ACTION_STOP_SERVICE";
     public static final String ACTION_CANCEL_SEQUENCE = "com.fyt.autostart.ACTION_CANCEL_SEQUENCE";
     public static final String ACTION_TEST_CLEANUP = "com.fyt.autostart.ACTION_TEST_CLEANUP";
+    public static final String ACTION_TEST_SINGLE_CARD_CLEANUP = "com.fyt.autostart.ACTION_TEST_SINGLE_CARD_CLEANUP";
     public static final String ACTION_TEST_WIFI = "com.fyt.autostart.ACTION_TEST_WIFI";
     public static final String ACTION_TEST_BT = "com.fyt.autostart.ACTION_TEST_BT";
     public static final String EXTRA_TRIGGER_SOURCE = "trigger_source";
+    public static final String EXTRA_TARGET_PACKAGES = "target_packages";
+    public static final String EXTRA_PARKED_CONFIRMED = "parked_confirmed";
+    public static final String EXTRA_MAX_CARDS = "max_cards";
 
     public interface ServiceStateListener {
         void onServiceStateChanged();
@@ -166,7 +170,22 @@ public class SequentialLaunchService extends Service {
         }
 
         if (intent != null && ACTION_TEST_CLEANUP.equals(intent.getAction())) {
-            runStandaloneCleanupTest();
+            boolean parkedConfirmed = intent.getBooleanExtra(EXTRA_PARKED_CONFIRMED, false);
+            runStandaloneCleanupTest(java.util.Collections.emptySet(), parkedConfirmed, 18, false);
+            return START_STICKY;
+        }
+
+        if (intent != null && ACTION_TEST_SINGLE_CARD_CLEANUP.equals(intent.getAction())) {
+            java.util.ArrayList<String> targetList = intent.getStringArrayListExtra(EXTRA_TARGET_PACKAGES);
+            Set<String> targets = new java.util.LinkedHashSet<>();
+            if (targetList != null) {
+                for (String p : targetList) {
+                    if (p != null && !p.trim().isEmpty()) targets.add(p.trim());
+                }
+            }
+            boolean parkedConfirmed = intent.getBooleanExtra(EXTRA_PARKED_CONFIRMED, false);
+            int maxCards = Math.max(1, Math.min(2, intent.getIntExtra(EXTRA_MAX_CARDS, 1)));
+            runStandaloneCleanupTest(targets, parkedConfirmed, maxCards, true);
             return START_STICKY;
         }
 
@@ -223,7 +242,11 @@ public class SequentialLaunchService extends Service {
 
     // region Standalone Manual Cleanup Test
 
-    private void runStandaloneCleanupTest() {
+    private void runStandaloneCleanupTest(
+            final Set<String> explicitTargets,
+            final boolean parkedSafetyConfirmed,
+            final int maxCardsPerSession,
+            final boolean forceRecentsA11yMode) {
         if (sequenceCoordinator.isRunning() || cleanupWorkerInFlight.get()) {
             recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
                     "CLEANUP_TEST_SKIP", "", 0, "BUSY", "sequence_or_cleanup_already_running");
@@ -239,7 +262,9 @@ public class SequentialLaunchService extends Service {
         cleanupWorkerInFlight.set(true);
 
         final List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
-        final String mode = PrefsManager.getPreLaunchCleanupMode(this);
+        final String mode = forceRecentsA11yMode
+                ? CleanupMode.RECENTS_A11Y
+                : PrefsManager.getPreLaunchCleanupMode(this);
         final String scope = PrefsManager.getPreLaunchCleanupScope(this);
         final Set<String> excluded = PrefsManager.getCleanupExcludedPackages(this);
         final boolean forceStopEnabled = PrefsManager.isShizukuForceStopEnabled(this);
@@ -247,13 +272,14 @@ public class SequentialLaunchService extends Service {
         final long deadline = SystemClock.elapsedRealtime() + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS;
 
         acquireWakeLock(LaunchSequenceCoordinator.MIN_WAKELOCK_MS);
-        updateNotification("正在執行手動清理測試...");
+        updateNotification(forceRecentsA11yMode ? "正在執行停車逐卡無障礙試驗..." : "正在執行手動清理測試...");
         notifyStateChanged();
 
         final Runnable timeoutGuard = () -> {
             if (activeCleanupSessionToken == token && cleanupWorkerInFlight.get()) {
                 cancelFlag.set(true);
-                RecentsCleanupAccessibilityService.cancelActiveSession(token);
+                RecentsCleanupAccessibilityService.cancelActiveSession(
+                        token, RecentsAccessibilityGateway.CancelReason.TIMEOUT);
                 recordDiagnostic(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST,
                         "CLEANUP_TEST", "", 0, "TIMEOUT", "hard_timeout_10s");
                 notifyStateChanged();
@@ -275,7 +301,10 @@ public class SequentialLaunchService extends Service {
                             forceStopEnabled,
                             forceStopConsented,
                             cancelFlag,
-                            deadline);
+                            deadline,
+                            explicitTargets,
+                            parkedSafetyConfirmed,
+                            maxCardsPerSession);
                     result = CleanupEngine.execute(getApplicationContext(), req);
                 } finally {
                     cleanupWorkerInFlight.set(false);
@@ -530,7 +559,8 @@ public class SequentialLaunchService extends Service {
             }
             if (handedOff.compareAndSet(false, true)) {
                 cancelFlag.set(true);
-                RecentsCleanupAccessibilityService.cancelActiveSession(gen);
+                RecentsCleanupAccessibilityService.cancelActiveSession(
+                        gen, RecentsAccessibilityGateway.CancelReason.TIMEOUT);
                 Log.w(TAG, "Pre-launch cleanup timed out; verifying worker stopped before launch.");
                 recordDiagnostic(source, "CLEANUP_RESULT", "", 0, "TIMED_OUT",
                         "hard_timeout_" + LaunchSequenceCoordinator.CLEANUP_HARD_TIMEOUT_MS + "ms");
@@ -541,7 +571,14 @@ public class SequentialLaunchService extends Service {
                     if (cleanupWorkerInFlight.get()) {
                         recordDiagnostic(source, "CLEANUP_TIMEOUT_GUARD", "", 0, "ABORTED_UNSAFE_OVERLAP",
                                 "cleanup_worker_still_active_after_timeout");
-                        finishSequenceWithStatus(gen, source, "清理逾時且背景工作未結束，已安全中止避免衝突");
+                        if (activeCheckpoint != null) {
+                            persistCheckpoint(activeCheckpoint.withTransition(
+                                    LaunchSequenceCheckpoint.State.CLEANUP_ABORTED,
+                                    0, 0, true, cleanupMode, "TIMEOUT_IN_FLIGHT_UNCERTAIN",
+                                    false, true, "cleanup_timeout_worker_still_in_flight",
+                                    System.currentTimeMillis()));
+                        }
+                        finishSequenceWithStatus(gen, source, "清理逾時且背景工作未結束，已安全中止並保留檢查點供您決定");
                     } else {
                         schedulePostCleanupWait(gen, source, queue, cleanupWaitSec, autoRetryEnabled, returnHomeEnabled);
                     }
@@ -582,7 +619,10 @@ public class SequentialLaunchService extends Service {
                                 recordDiagnostic(source, "CLEANUP_RESULT", "", 0, outcome,
                                         finalResult.toCompactSummary());
                                 if (activeCheckpoint != null) {
-                                    LaunchSequenceCheckpoint.State cpState = finalResult.cancelled
+                                    boolean inFlightDisconnect =
+                                            finalResult.backendStatus == CleanupMode.BackendStatus.BACKEND_OFFLINE
+                                                    && finalResult.attemptedCount > 0;
+                                    LaunchSequenceCheckpoint.State cpState = (finalResult.cancelled || inFlightDisconnect)
                                             ? LaunchSequenceCheckpoint.State.CLEANUP_ABORTED
                                             : (finalResult.confirmedCount > 0
                                             ? LaunchSequenceCheckpoint.State.CLEANUP_VERIFIED
@@ -590,11 +630,17 @@ public class SequentialLaunchService extends Service {
                                     persistCheckpoint(activeCheckpoint.withTransition(
                                             cpState, 0, 0, true,
                                             finalResult.actualBackend, outcome,
-                                            finalResult.cancelled, false,
+                                            false, inFlightDisconnect,
                                             finalResult.summaryReason, System.currentTimeMillis()));
+                                    if (inFlightDisconnect) {
+                                        // Action was already dispatched when A11y disconnected -> isolate & pause for user!
+                                        finishSequenceWithStatus(gen, source,
+                                                "清理中途服務斷線且外部動作結果未知，已安全暫停並保留恢復卡片供您決定");
+                                        return;
+                                    }
                                 }
-                                // If no backend could execute (e.g. Android 14+ without A11y/Shizuku),
-                                // skip post-cleanup delay and continue launch sequence immediately.
+                                // If no backend could execute (e.g. disabled/disconnected before dispatch, or car boot safety guard),
+                                // skip post-cleanup delay and continue launch sequence cleanly ONCE.
                                 if (finalResult.actualBackend.isEmpty() || finalResult.attemptedCount == 0) {
                                     updateNotification(finalResult.summaryReason + "，繼續啟動序列...");
                                     scheduleNext(gen, source, queue, 0, autoRetryEnabled, returnHomeEnabled);

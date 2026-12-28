@@ -187,4 +187,34 @@ public class GitHubUpdateManagerTest {
                 "com.fyt.autostart", 10, "1.3.0-beta.2.diag.2", Collections.singleton("CERT1"),
                 "com.fyt.autostart", 11, "1.3.0-beta.3", Collections.singleton("CERT1")).valid);
     }
+
+    @Test
+    public void t12_phase3DiagnosticCandidateOrderingIsolationAndNoDowngrade() throws Exception {
+        assertTrue(GitHubUpdateManager.isDiagnosticOnlyVersion("1.3.0-beta.2.diag.3"));
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.2.diag.3", "1.3.0-beta.2.diag.2") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0-beta.3", "1.3.0-beta.2.diag.3") > 0);
+        assertTrue(GitHubUpdateManager.compareVersions("1.3.0", "1.3.0-beta.3") > 0);
+
+        String releases = "["
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.3\",\"draft\":false,\"prerelease\":true,\"body\":\"diag 3\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.3.apk\",\"browser_download_url\":\"https://example.com/diag3.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2.diag.2\",\"draft\":false,\"prerelease\":true,\"body\":\"diag 2\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.diag.2.apk\",\"browser_download_url\":\"https://example.com/diag2.apk\"}]},"
+                + "{\"tag_name\":\"v1.3.0-beta.2\",\"draft\":false,\"prerelease\":true,\"body\":\"beta 2\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.3.0-beta.2.apk\",\"browser_download_url\":\"https://example.com/beta2.apk\"}]},"
+                + "{\"tag_name\":\"v1.2.3\",\"draft\":false,\"prerelease\":false,\"body\":\"stable\","
+                + "\"assets\":[{\"name\":\"FYT-AutoStart-v1.2.3.apk\",\"browser_download_url\":\"https://example.com/1.2.3.apk\"}]}"
+                + "]";
+
+        // General Beta & Stable users with new updater must NOT receive diag.3
+        assertNull(GitHubUpdateManager.selectBestRelease(releases, "1.3.0-beta.2", true));
+        assertNull(GitHubUpdateManager.selectBestRelease(releases, "1.2.3", false));
+        // Turning Beta OFF while on diag.3 must NOT downgrade to v1.2.3
+        assertNull(GitHubUpdateManager.selectBestRelease(releases, "1.3.0-beta.2.diag.3", false));
+
+        // diag.3 (code 11) upgrades cleanly to formal v1.3.0-beta.3 (code 12) with matching cert
+        assertTrue(GitHubUpdateManager.verifyApkMetadata(
+                "com.fyt.autostart", 11, "1.3.0-beta.2.diag.3", Collections.singleton("CERT1"),
+                "com.fyt.autostart", 12, "1.3.0-beta.3", Collections.singleton("CERT1")).valid);
+    }
 }

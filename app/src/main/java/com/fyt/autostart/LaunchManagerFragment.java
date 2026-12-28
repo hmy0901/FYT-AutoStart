@@ -109,6 +109,7 @@ public class LaunchManagerFragment extends Fragment {
     private ActivityResultLauncher<String> exportDiagLauncher;
     private ActivityResultLauncher<String> exportFytDiagJsonLauncher;
     private ActivityResultLauncher<String> exportFytDiagTxtLauncher;
+    private RecentsAccessibilityGateway.Subscription a11yHealthSubscription;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -197,6 +198,31 @@ public class LaunchManagerFragment extends Fragment {
             activeBottomSheet = null;
         }
         super.onDestroyView();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        Context ctx = getContext();
+        if (ctx != null) {
+            RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+            if (gw != null) {
+                a11yHealthSubscription = gw.observe(health -> {
+                    if (getActivity() != null && isAdded()) {
+                        getActivity().runOnUiThread(this::refreshDynamicState);
+                    }
+                });
+            }
+        }
+    }
+
+    @Override
+    public void onStop() {
+        if (a11yHealthSubscription != null) {
+            a11yHealthSubscription.unsubscribe();
+            a11yHealthSubscription = null;
+        }
+        super.onStop();
     }
 
     @Override
@@ -546,8 +572,15 @@ public class LaunchManagerFragment extends Fragment {
 
         btnTestCleanupNow.setOnClickListener(v -> {
             notifyUserInteracted();
+            Context ctx = getContext();
+            if (ctx == null) return;
+            String mode = PrefsManager.getPreLaunchCleanupMode(ctx);
+            if (CleanupMode.RECENTS_A11Y.equals(mode) && BackgroundCleanupPolicy.isLikelyCarHeadUnit(ctx)) {
+                launchGuidedSingleCardTrial(ctx);
+                return;
+            }
             if (getActivity() instanceof MainActivity) {
-                ((MainActivity) getActivity()).triggerManualCleanupTest();
+                ((MainActivity) getActivity()).triggerManualCleanupTest(false);
             }
         });
 
@@ -799,8 +832,11 @@ public class LaunchManagerFragment extends Fragment {
         MaterialButton btnOpenFytDiag = sheetView.findViewById(R.id.btnOpenFytDiagnosticsFromSheet);
         TextView tvModeNativeNote = sheetView.findViewById(R.id.tvModeNativeNote);
         TextView tvModeRecentsNote = sheetView.findViewById(R.id.tvModeRecentsNote);
+        TextView tvRecentsA11yHealthSeparate = sheetView.findViewById(R.id.tvRecentsA11yHealthSeparate);
         TextView tvModeShizukuNote = sheetView.findViewById(R.id.tvModeShizukuNote);
         MaterialButton btnGrantRecents = sheetView.findViewById(R.id.btnGrantRecentsA11y);
+        MaterialButton btnRecheckRecents = sheetView.findViewById(R.id.btnRecheckRecentsA11y);
+        MaterialButton btnTestSingleCardFromSheet = sheetView.findViewById(R.id.btnTestSingleCardFromSheet);
         MaterialButton btnGrantShizuku = sheetView.findViewById(R.id.btnGrantShizuku);
 
         MaterialSwitch switchForceStop = sheetView.findViewById(R.id.switchShizukuForceStop);
@@ -835,7 +871,26 @@ public class LaunchManagerFragment extends Fragment {
             tvModeRecentsNote.setText("[" + recentsA.statusBadge + "] " + recentsA.detail);
             tvModeShizukuNote.setText("[" + shizukuA.statusBadge + "] " + shizukuA.detail);
 
-            btnGrantRecents.setVisibility(recentsA.executableNow ? View.GONE : View.VISIBLE);
+            RecentsAccessibilityGateway.AccessibilityHealth h = env.recentsHealth;
+            boolean readyForTrial = h != null && h.isAuthorizedAndConnected();
+            if (tvRecentsA11yHealthSeparate != null) {
+                if (h != null) {
+                    String ts = h.lastStateChangeWallMs > 0L
+                            ? new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(h.lastStateChangeWallMs))
+                            : "尚未連線";
+                    tvRecentsA11yHealthSeparate.setText("無障礙授權：" + h.getAuthorizationLabel()
+                            + "｜服務連線：" + h.getConnectionLabel()
+                            + "\n狀態更新：" + ts + "｜" + (readyForTrial ? "可進行停妥單卡測試" : "目前不可執行逐卡動作"));
+                } else {
+                    tvRecentsA11yHealthSeparate.setText("無障礙授權：未知｜服務連線：未知");
+                }
+            }
+            if (btnTestSingleCardFromSheet != null) {
+                btnTestSingleCardFromSheet.setEnabled(readyForTrial);
+                btnTestSingleCardFromSheet.setText(readyForTrial
+                        ? "安全停車逐卡測試（先試 1 張無害 App）"
+                        : "服務未就緒（請先開啟並連線無障礙）");
+            }
             btnGrantShizuku.setVisibility(
                     shizukuA.status == CleanupMode.BackendStatus.PERMISSION_REQUIRED ? View.VISIBLE : View.GONE);
 
@@ -877,6 +932,27 @@ public class LaunchManagerFragment extends Fragment {
         });
 
         btnGrantRecents.setOnClickListener(v -> showRecentsAccessibilityDisclosureAndOpenSettings());
+        if (btnRecheckRecents != null) {
+            btnRecheckRecents.setOnClickListener(v -> {
+                FytDiagnosticManager.refreshAccessibilityLifecycleSnapshot(ctx);
+                refreshCapabilityNotes.run();
+                refreshDynamicState();
+                RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+                if (gw != null) {
+                    RecentsAccessibilityGateway.AccessibilityHealth h = gw.snapshot();
+                    Toast.makeText(ctx,
+                            "已重新檢查：無障礙授權=" + h.getAuthorizationLabel()
+                                    + "｜服務連線=" + h.getConnectionLabel(),
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        if (btnTestSingleCardFromSheet != null) {
+            btnTestSingleCardFromSheet.setOnClickListener(v -> {
+                sheet.dismiss();
+                launchGuidedSingleCardTrial(ctx);
+            });
+        }
         btnGrantShizuku.setOnClickListener(v -> {
             ShizukuCleanupBackend.requestPermission();
             Toast.makeText(ctx, "已送出 Shizuku 授權請求", Toast.LENGTH_SHORT).show();
@@ -958,8 +1034,13 @@ public class LaunchManagerFragment extends Fragment {
 
         btnRunTest.setOnClickListener(v -> {
             sheet.dismiss();
+            String selectedMode = PrefsManager.getPreLaunchCleanupMode(ctx);
+            if (CleanupMode.RECENTS_A11Y.equals(selectedMode) && BackgroundCleanupPolicy.isLikelyCarHeadUnit(ctx)) {
+                launchGuidedSingleCardTrial(ctx);
+                return;
+            }
             if (getActivity() instanceof MainActivity) {
-                ((MainActivity) getActivity()).triggerManualCleanupTest();
+                ((MainActivity) getActivity()).triggerManualCleanupTest(false);
             }
         });
 
@@ -979,8 +1060,8 @@ public class LaunchManagerFragment extends Fragment {
         if (ctx == null) return;
         new MaterialAlertDialogBuilder(ctx)
                 .setTitle("啟用獨立最近任務清理無障礙說明")
-                .setMessage("• 用途：僅在您執行清理的短暫期間（最多 10 秒），辨識系統最近任務畫面中的一般 App 卡片並逐項移除。\n"
-                        + "• 隱私保證：清理期間外完全不處理無障礙事件，不讀取私人 App 內容、鍵盤、通知或帳密，不傳送任何畫面資料。\n"
+                .setMessage("• 用途：僅在您停妥手動執行清理或結構掃描的短暫期間（最多 10 秒），辨識系統最近任務畫面中的指定一般 App 卡片並逐張移除，絕不點擊「全部清除」。\n"
+                        + "• 隱私保證：作業期間外完全不處理無障礙事件，不讀取私人 App 內容、鍵盤、通知或帳密，不傳送任何畫面資料。\n"
                         + "• 語音隔離：完全獨立於既有 Gemini 語音無障礙服務，不影響方控語音功能。\n"
                         + "• 撤銷方式：隨時可至「系統設定 → 無障礙 → FYT 最近任務清理輔助」關閉。")
                 .setPositiveButton("前往無障礙設定", (d, w) -> {
@@ -990,6 +1071,118 @@ public class LaunchManagerFragment extends Fragment {
                     } catch (Exception e) {
                         Toast.makeText(ctx, "無法開啟無障礙設定頁面", Toast.LENGTH_SHORT).show();
                     }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /**
+     * Phase 3 safe, guided single-card (or 2-card) parked manual trial flow:
+     * 1. Probes separated Authorization & Connection health via replaceable gateway & policy.
+     * 2. Lets user explicitly pick 1 harmless eligible user app (never pre-selecting stocks/music/nav/OEM).
+     * 3. Requires explicit parked + no-reversing safety confirmation before dispatching a single card action.
+     */
+    private void launchGuidedSingleCardTrial(Context ctx) {
+        if (ctx == null) return;
+        RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+        RecentsAccessibilityGateway.AccessibilityHealth h = gw != null ? gw.snapshot() : null;
+        AccessibilityRecoveryPolicy policy = AndroidRecentsAccessibilityGateway.getRecoveryPolicy();
+        AccessibilityRecoveryPolicy.RecoveryDecision dec = policy.evaluate(
+                h,
+                new AccessibilityRecoveryPolicy.TriggerContext(
+                        LaunchSequenceCoordinator.SOURCE_MANUAL_TEST, true,
+                        BackgroundCleanupPolicy.isLikelyCarHeadUnit(ctx), true, false));
+
+        if (dec.action == AccessibilityRecoveryPolicy.RecoveryAction.GUIDE_USER_TO_SETTINGS) {
+            showRecentsAccessibilityDisclosureAndOpenSettings();
+            return;
+        }
+        if (dec.action != AccessibilityRecoveryPolicy.RecoveryAction.PROCEED_MANUAL_CLEANUP) {
+            new MaterialAlertDialogBuilder(ctx)
+                    .setTitle("獨立清理無障礙尚未就緒")
+                    .setMessage((h != null
+                            ? "無障礙授權：" + h.getAuthorizationLabel() + "｜服務連線：" + h.getConnectionLabel() + "\n\n"
+                            : "") + dec.userMessage)
+                    .setPositiveButton("前往無障礙設定", (d, w) -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Exception ignored) {
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+
+        // Filter strictly to ELIGIBLE normal user apps (zero protected/OEM/system/home/active apps!)
+        List<BackgroundCleanupPolicy.CleanupDecision> decisions =
+                BackgroundCleanupPolicy.planCleanupForDevice(
+                        ctx,
+                        BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS,
+                        launchQueue,
+                        PrefsManager.getCleanupExcludedPackages(ctx));
+        Set<String> eligiblePkgs = new HashSet<>();
+        for (BackgroundCleanupPolicy.CleanupDecision d : decisions) {
+            if (d.isEligible()) eligiblePkgs.add(d.packageName);
+        }
+
+        List<AppPickerAdapter.AppEntry> all = loadLaunchableApps();
+        List<AppPickerAdapter.AppEntry> safeHarmless = new ArrayList<>();
+        for (AppPickerAdapter.AppEntry e : all) {
+            if (eligiblePkgs.contains(e.packageName)) {
+                safeHarmless.add(e);
+            }
+        }
+        if (safeHarmless.isEmpty()) {
+            Toast.makeText(ctx, "目前沒有符合安全政策的無害一般 App 可供單卡測試", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String[] labels = new String[safeHarmless.size()];
+        boolean[] checked = new boolean[safeHarmless.size()]; // ZERO pre-selected!
+        for (int i = 0; i < safeHarmless.size(); i++) {
+            labels[i] = safeHarmless.get(i).appName + " (" + safeHarmless.get(i).packageName + ")";
+        }
+
+        new MaterialAlertDialogBuilder(ctx)
+                .setTitle("選擇 1 個無害普通 App 進行單卡測試（最多 2 個）")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (isChecked) {
+                        int count = 0;
+                        for (boolean b : checked) if (b) count++;
+                        if (count > 2) {
+                            checked[which] = false;
+                            ((androidx.appcompat.app.AlertDialog) dialog).getListView().setItemChecked(which, false);
+                            Toast.makeText(ctx, "安全試驗每輪最多選擇 2 個無害 App（建議先試 1 個）", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setPositiveButton("下一步（安全確認）", (d, w) -> {
+                    ArrayList<String> selectedPkgs = new ArrayList<>();
+                    ArrayList<String> selectedLabels = new ArrayList<>();
+                    for (int i = 0; i < safeHarmless.size(); i++) {
+                        if (checked[i]) {
+                            selectedPkgs.add(safeHarmless.get(i).packageName);
+                            selectedLabels.add(safeHarmless.get(i).appName);
+                        }
+                    }
+                    if (selectedPkgs.isEmpty()) {
+                        Toast.makeText(ctx, "請至少選擇 1 個已開啟的無害普通 App（如計算機）", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new MaterialAlertDialogBuilder(ctx)
+                            .setTitle("停車安全確認（逐卡試驗）")
+                            .setMessage("目標卡片：" + joinStrings(selectedLabels, "、") + "\n\n"
+                                    + "• 請確認車輛已完全停妥、拉起手煞車、無倒車影像或重要行車畫面。\n"
+                                    + "• 本操作僅嘗試對所選卡片呼叫公開單卡移除動作，絕不點擊「全部清除」或分割畫面鈕，且自動保護自身與所有車機關鍵服務。\n"
+                                    + "• 如出現任何異常請立即切回桌面並停用本模式。")
+                            .setPositiveButton("確認已停妥，開始逐卡測試", (d2, w2) -> {
+                                if (getActivity() instanceof MainActivity) {
+                                    ((MainActivity) getActivity()).triggerTargetedSingleCardTest(selectedPkgs, true);
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
                 })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1107,6 +1300,7 @@ public class LaunchManagerFragment extends Fragment {
         MaterialButton btnRunAppCompare = sheetView.findViewById(R.id.btnFytDiagRunAppCompare);
         MaterialButton btnRecordAppCompare = sheetView.findViewById(R.id.btnFytDiagRecordAppCompare);
         MaterialButton btnScanRecentsUi = sheetView.findViewById(R.id.btnFytDiagScanRecentsUi);
+        MaterialButton btnSingleCardTrial = sheetView.findViewById(R.id.btnFytDiagSingleCardTrial);
         MaterialButton btnPreview = sheetView.findViewById(R.id.btnFytDiagPreview);
         MaterialButton btnExportJson = sheetView.findViewById(R.id.btnFytDiagExportJson);
         MaterialButton btnExportTxt = sheetView.findViewById(R.id.btnFytDiagExportTxt);
@@ -1167,7 +1361,12 @@ public class LaunchManagerFragment extends Fragment {
             btnExportTxt.setEnabled(hasSavedSession);
             btnDelete.setEnabled(hasSavedSession);
 
-            boolean recentsConnected = RecentsCleanupAccessibilityService.isConnected();
+            RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+            RecentsAccessibilityGateway.AccessibilityHealth h = gw != null ? gw.snapshot() : null;
+            boolean recentsConnected = h != null && h.isAuthorizedAndConnected();
+            String authConnLine = h != null
+                    ? ("無障礙授權：" + h.getAuthorizationLabel() + "｜服務連線：" + h.getConnectionLabel())
+                    : "無障礙授權：未知｜服務連線：未知";
             if (tvRecentsScanStatus != null) {
                 if (session != null && session.recentsUiStructureJson != null
                         && !session.recentsUiStructureJson.trim().isEmpty()) {
@@ -1177,21 +1376,28 @@ public class LaunchManagerFragment extends Fragment {
                         String host = ro.optString("recentsHostPackage",
                                 ro.optString("activeWindowPackage", "<unknown>"));
                         int count = ro.optInt("nodeCount", 0);
-                        tvRecentsScanStatus.setText("已保存最近任務唯讀結構：" + st
-                                + "｜宿主 " + host + "｜節點 " + count + " 個（可於步驟 4 匯出）");
+                        tvRecentsScanStatus.setText(authConnLine
+                                + "\n已保存最近任務結構：" + st + "｜宿主 " + host + "｜節點 " + count + " 個");
                     } catch (Exception e) {
-                        tvRecentsScanStatus.setText("已保存最近任務唯讀結構（可於步驟 4 匯出）");
+                        tvRecentsScanStatus.setText(authConnLine + "\n已保存最近任務唯讀結構（可於步驟 4 匯出）");
                     }
                 } else {
-                    tvRecentsScanStatus.setText(recentsConnected
-                            ? "獨立「FYT 最近任務清理輔助」已連線，停妥後可單次唯讀掃描。"
-                            : "尚未啟用「FYT 最近任務清理輔助」（獨立於 Gemini 語音，點下方按鈕前往開啟）。");
+                    tvRecentsScanStatus.setText(authConnLine + "\n"
+                            + (recentsConnected
+                            ? "服務已就緒，停妥後可單次唯讀掃描或進行 1 張無害卡片測試。"
+                            : "尚未就緒（獨立於 Gemini 語音，點下方按鈕前往系統無障礙開啟）。"));
                 }
             }
             if (btnScanRecentsUi != null) {
                 btnScanRecentsUi.setText(recentsConnected
                         ? "掃描原廠最近任務結構（唯讀）"
                         : "啟用獨立無障礙以掃描最近任務結構");
+            }
+            if (btnSingleCardTrial != null) {
+                btnSingleCardTrial.setEnabled(recentsConnected);
+                btnSingleCardTrial.setText(recentsConnected
+                        ? "安全停車逐卡測試（先試 1 張無害 App）"
+                        : "安全停車逐卡測試（無障礙未連線）");
             }
         };
         refreshSheet.run();
@@ -1248,7 +1454,8 @@ public class LaunchManagerFragment extends Fragment {
 
         if (btnScanRecentsUi != null) {
             btnScanRecentsUi.setOnClickListener(v -> {
-                if (!RecentsCleanupAccessibilityService.isConnected()) {
+                RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
+                if (gw == null || !gw.snapshot().isAuthorizedAndConnected()) {
                     showRecentsAccessibilityDisclosureAndOpenSettings();
                     return;
                 }
@@ -1279,6 +1486,13 @@ public class LaunchManagerFragment extends Fragment {
                         });
                     }
                 });
+            });
+        }
+
+        if (btnSingleCardTrial != null) {
+            btnSingleCardTrial.setOnClickListener(v -> {
+                sheet.dismiss();
+                launchGuidedSingleCardTrial(ctx);
             });
         }
 

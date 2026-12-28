@@ -367,11 +367,28 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
     }
 
     public void triggerManualCleanupTest() {
+        triggerManualCleanupTest(false);
+    }
+
+    public void triggerManualCleanupTest(boolean parkedSafetyConfirmed) {
         cancelAutoLaunchCountdown();
         Intent serviceIntent = new Intent(this, SequentialLaunchService.class);
         serviceIntent.setAction(SequentialLaunchService.ACTION_TEST_CLEANUP);
+        serviceIntent.putExtra(SequentialLaunchService.EXTRA_PARKED_CONFIRMED, parkedSafetyConfirmed);
         ContextCompat.startForegroundService(this, serviceIntent);
         Toast.makeText(this, "已啟動背景清理測試", Toast.LENGTH_SHORT).show();
+    }
+
+    public void triggerTargetedSingleCardTest(java.util.ArrayList<String> targetPackages, boolean parkedConfirmed) {
+        cancelAutoLaunchCountdown();
+        Intent serviceIntent = new Intent(this, SequentialLaunchService.class);
+        serviceIntent.setAction(SequentialLaunchService.ACTION_TEST_SINGLE_CARD_CLEANUP);
+        serviceIntent.putStringArrayListExtra(SequentialLaunchService.EXTRA_TARGET_PACKAGES, targetPackages);
+        serviceIntent.putExtra(SequentialLaunchService.EXTRA_PARKED_CONFIRMED, parkedConfirmed);
+        serviceIntent.putExtra(SequentialLaunchService.EXTRA_MAX_CARDS,
+                targetPackages == null || targetPackages.isEmpty() ? 1 : Math.min(2, targetPackages.size()));
+        ContextCompat.startForegroundService(this, serviceIntent);
+        Toast.makeText(this, "已啟動停車逐卡無障礙試驗（絕不點擊全部清除）", Toast.LENGTH_SHORT).show();
     }
 
     public void openFytDiagnosticsSheet() {
