@@ -24,7 +24,7 @@ public class LaunchSequenceCheckpointTest {
     }
 
     @Test
-    public void checkpointJsonRoundTripPreservesAllFieldsAndStateLabels() {
+    public void checkpointJsonRoundTripPreservesItemIdAndFields() {
         List<LaunchItem> queue = sampleQueue();
         String fp = LaunchSequenceCheckpoint.computeQueueFingerprint(queue);
 
@@ -34,19 +34,18 @@ public class LaunchSequenceCheckpointTest {
                 42,
                 fp,
                 queue.size(),
-                LaunchSequenceCheckpoint.State.CLEANUP_IN_PROGRESS,
-                0,
-                0,
-                true,
-                CleanupMode.RECENTS_A11Y,
-                "IN_PROGRESS",
+                LaunchSequenceCheckpoint.State.WAITING,
+                1,
+                queue.get(1).getId(),
+                1,
                 7438,
                 1700000000000L,
                 1700000001000L,
                 1700000600000L,
                 false,
                 false,
-                "pre_launch_cleanup_started");
+                false,
+                "waiting_item_1");
 
         String json = cp.toJson().toString();
         LaunchSequenceCheckpoint.Checkpoint restored = LaunchSequenceCheckpoint.Checkpoint.fromJson(json);
@@ -56,59 +55,68 @@ public class LaunchSequenceCheckpointTest {
         assertEquals(42, restored.bootCount);
         assertEquals(fp, restored.queueFingerprint);
         assertEquals(4, restored.queueSize);
-        assertEquals(LaunchSequenceCheckpoint.State.CLEANUP_IN_PROGRESS, restored.state);
-        assertTrue(restored.cleanupAttempted);
+        assertEquals(queue.get(1).getId(), restored.currentItemId);
+        assertEquals(LaunchSequenceCheckpoint.State.WAITING, restored.state);
         assertEquals(7438, restored.ownerProcessPid);
         assertFalse(restored.isTerminal());
         assertFalse(LaunchSequenceCheckpoint.getStateLabel(restored.state).isEmpty());
     }
 
     @Test
-    public void queueFingerprintIsDeterministicDetectsEditsAndNeverLeaksSearchQuery() {
-        LaunchItem secretPlaylist = LaunchItem.createPlaylistSearch(
-                "MyPrivateHomeAddressPlaylist", "com.metrolist.music", "Metrolist", 2);
-        List<LaunchItem> q1 = Arrays.asList(
-                LaunchItem.createApp(AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE, "Photos", 3, true),
-                secretPlaylist);
-        List<LaunchItem> q2 = Arrays.asList(
-                LaunchItem.createApp(AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE, "Photos", 3, true),
-                secretPlaylist);
-        List<LaunchItem> qEdited = Collections.singletonList(
-                LaunchItem.createApp(AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE, "Photos", 3, true));
+    public void t01_t06_legacyDiag3CleanupCheckpointMigratesSafelyAndNeverReplaysCleanup() {
+        // Real diag.3 checkpoint captured during CLEANUP_IN_PROGRESS
+        String legacyDiag3Json = "{"
+                + "\"sessionId\":\"seq-9-1798500000000\","
+                + "\"triggerSource\":\"boot\","
+                + "\"bootCount\":12,"
+                + "\"queueFingerprint\":\"legacy1234\","
+                + "\"queueSize\":4,"
+                + "\"state\":\"CLEANUP_IN_PROGRESS\","
+                + "\"currentIndex\":0,"
+                + "\"completedCount\":0,"
+                + "\"cleanupAttempted\":true,"
+                + "\"cleanupBackend\":\"recents_a11y\","
+                + "\"cleanupOutcome\":\"IN_PROGRESS\","
+                + "\"ownerProcessPid\":7438,"
+                + "\"createdWallTimeMs\":1700000000000,"
+                + "\"updatedWallTimeMs\":1700000005000,"
+                + "\"deadlineWallTimeMs\":1700000600000,"
+                + "\"cancelled\":false,"
+                + "\"interruptedNonIdempotent\":true,"
+                + "\"reason\":\"cleanup_started\""
+                + "}";
 
-        String fp1 = LaunchSequenceCheckpoint.computeQueueFingerprint(q1);
-        String fp2 = LaunchSequenceCheckpoint.computeQueueFingerprint(q2);
-        String fpEdited = LaunchSequenceCheckpoint.computeQueueFingerprint(qEdited);
+        LaunchSequenceCheckpoint.Checkpoint migrated = LaunchSequenceCheckpoint.Checkpoint.fromJson(legacyDiag3Json);
+        assertNotNull(migrated);
+        assertEquals(LaunchSequenceCheckpoint.State.LEGACY_CLEANUP_REMOVED, migrated.state);
+        assertTrue(migrated.migratedFromRemovedCleanup);
 
-        assertEquals(fp1, fp2);
-        assertNotEquals(fp1, fpEdited);
-        assertFalse(fp1.contains("MyPrivateHomeAddressPlaylist"));
-    }
-
-    @Test
-    public void cleanupInterruptionNeverAutoReplaysAndWaitsForExplicitUserResume() {
-        List<LaunchItem> queue = sampleQueue();
-        String fp = LaunchSequenceCheckpoint.computeQueueFingerprint(queue);
-        long now = 1700000010000L;
-
-        LaunchSequenceCheckpoint.Checkpoint cp = new LaunchSequenceCheckpoint.Checkpoint(
-                "seq-9", LaunchSequenceCoordinator.SOURCE_COLD_BOOT, 12, fp, queue.size(),
-                LaunchSequenceCheckpoint.State.CLEANUP_IN_PROGRESS,
-                0, 0, true, CleanupMode.NATIVE_BG, "IN_PROGRESS",
-                7438, now - 5000L, now - 3000L, now + 300_000L,
-                false, false, "cleanup_in_progress");
-
-        // Automatic reopen / START_STICKY in new PID 8983 must WAIT for user, NEVER auto-replay cleanup
+        // Passive START_STICKY reopen waits for user confirmation, NEVER runs cleanup
         LaunchSequenceCheckpoint.RecoveryDecision passive = LaunchSequenceCheckpoint.evaluateRecovery(
-                cp, 12, fp, now, 8983, false, false);
+                migrated, 12, "new-v130-fp", 1700000010000L, 8983, false, false);
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.WAIT_USER_CONFIRMATION, passive.action);
         assertEquals(0, passive.resumeFromIndex);
 
-        // Explicit user confirmation resumes remaining items starting at index 0 (skipping cleanup)
-        LaunchSequenceCheckpoint.RecoveryDecision userResume = LaunchSequenceCheckpoint.evaluateRecovery(
-                cp, 12, fp, now, 8983, false, true);
-        assertEquals(LaunchSequenceCheckpoint.RecoveryAction.SAFE_RESUME_REMAINING, userResume.action);
-        assertEquals(0, userResume.resumeFromIndex);
+        // Explicit user resume proceeds straight from index 0 with zero cleanup phase
+        LaunchSequenceCheckpoint.RecoveryDecision resume = LaunchSequenceCheckpoint.evaluateRecovery(
+                migrated, 12, "new-v130-fp", 1700000010000L, 8983, false, true);
+        assertEquals(LaunchSequenceCheckpoint.RecoveryAction.SAFE_RESUME_REMAINING, resume.action);
+        assertEquals(0, resume.resumeFromIndex);
+    }
+
+    @Test
+    public void queueFingerprintTracksEnabledStateDetectsEditsAndNeverLeaksSearchQuery() {
+        LaunchItem secretPlaylist = LaunchItem.createPlaylistSearch(
+                "MyPrivateHomeAddressPlaylist", "com.metrolist.music", "Metrolist", 2);
+        LaunchItem photos = LaunchItem.createApp(AppLaunchReliabilityHelper.MORPHE_PHOTOS_PACKAGE, "Photos", 3, true);
+        List<LaunchItem> q1 = Arrays.asList(photos, secretPlaylist);
+        String fp1 = LaunchSequenceCheckpoint.computeQueueFingerprint(q1);
+
+        // Toggling enabled changes queue fingerprint so stale checkpoints are invalidated cleanly
+        secretPlaylist.setEnabled(false);
+        String fpAfterToggle = LaunchSequenceCheckpoint.computeQueueFingerprint(q1);
+        assertNotEquals(fp1, fpAfterToggle);
+        assertFalse(fp1.contains("MyPrivateHomeAddressPlaylist"));
     }
 
     @Test
@@ -123,14 +131,13 @@ public class LaunchSequenceCheckpointTest {
         LaunchSequenceCheckpoint.Checkpoint cp = new LaunchSequenceCheckpoint.Checkpoint(
                 "seq-10", LaunchSequenceCoordinator.SOURCE_MANUAL_TEST, 12, fp, queue.size(),
                 LaunchSequenceCheckpoint.State.LAUNCH_ITEM,
-                2, 2, true, CleanupMode.NATIVE_BG, "AVAILABLE",
+                2, queue.get(2).getId(), 2,
                 7438, now - 5000L, now - 1000L, now + 300_000L,
-                false, true, "launching_media_key");
+                false, true, false, "launching_media_key");
 
         LaunchSequenceCheckpoint.RecoveryDecision userResume = LaunchSequenceCheckpoint.evaluateRecovery(
                 cp, 12, fp, now, 8983, false, true);
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.SAFE_RESUME_REMAINING, userResume.action);
-        // Must skip uncertain media key at index 2 and resume at index 3 (Morphe Photos)
         assertEquals(3, userResume.resumeFromIndex);
     }
 
@@ -143,30 +150,22 @@ public class LaunchSequenceCheckpointTest {
         LaunchSequenceCheckpoint.Checkpoint active = new LaunchSequenceCheckpoint.Checkpoint(
                 "seq-11", LaunchSequenceCoordinator.SOURCE_COLD_BOOT, 12, fp, queue.size(),
                 LaunchSequenceCheckpoint.State.WAITING,
-                1, 1, true, CleanupMode.NATIVE_BG, "AVAILABLE",
+                1, queue.get(1).getId(), 1,
                 7438, now - 10000L, now - 5000L, now + 60_000L,
-                false, false, "waiting");
+                false, false, false, "waiting");
 
-        // Different bootCount -> discard
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.DISCARD_STALE,
                 LaunchSequenceCheckpoint.evaluateRecovery(active, 13, fp, now, 8983, false, false).action);
-
-        // Expired deadline -> discard
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.DISCARD_STALE,
                 LaunchSequenceCheckpoint.evaluateRecovery(active, 12, fp, now + 120_000L, 8983, false, false).action);
-
-        // Modified queue -> discard
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.DISCARD_STALE,
                 LaunchSequenceCheckpoint.evaluateRecovery(active, 12, "different_fp", now, 8983, false, false).action);
-
-        // Owned by currently running same PID -> NONE
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.NONE,
                 LaunchSequenceCheckpoint.evaluateRecovery(active, 12, fp, now, 7438, true, false).action);
 
-        // Completed / cancelled -> NONE
         LaunchSequenceCheckpoint.Checkpoint completed = active.withTransition(
-                LaunchSequenceCheckpoint.State.COMPLETED, queue.size(), queue.size(),
-                true, CleanupMode.NATIVE_BG, "AVAILABLE", false, false, "done", now);
+                LaunchSequenceCheckpoint.State.COMPLETED, queue.size(), "", queue.size(),
+                false, false, "done", now);
         assertTrue(completed.isTerminal());
         assertEquals(LaunchSequenceCheckpoint.RecoveryAction.NONE,
                 LaunchSequenceCheckpoint.evaluateRecovery(completed, 12, fp, now, 8983, false, true).action);

@@ -11,10 +11,8 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public final class PrefsManager {
     private static final String PREFS_NAME = "fyt_auto_start_prefs";
@@ -22,31 +20,35 @@ public final class PrefsManager {
     private static final String KEY_AUTO_START_ENABLED = "auto_start_enabled";
     private static final String KEY_RETURN_HOME_ENABLED = "return_home_enabled";
 
-    // UI Theme (v1.3.0-beta.2)
+    // UI Theme
     public static final String THEME_SYSTEM = "system";
     public static final String THEME_LIGHT = "light";
     public static final String THEME_DARK = "dark";
     private static final String KEY_THEME_MODE = "ui_theme_mode";
 
-    // Pre-launch Background Cleanup (v1.3.0-beta.1 & beta.2)
-    private static final String KEY_PRE_LAUNCH_CLEANUP_ENABLED = "pre_launch_cleanup_enabled";
-    private static final String KEY_PRE_LAUNCH_CLEANUP_MODE = "pre_launch_cleanup_mode";
-    private static final String KEY_PRE_LAUNCH_CLEANUP_SCOPE = "pre_launch_cleanup_scope";
-    private static final String KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC = "pre_launch_cleanup_wait_sec";
-    private static final String KEY_CLEANUP_EXCLUDED_PACKAGES = "cleanup_excluded_packages_json";
-    private static final String KEY_SHIZUKU_FORCE_STOP_ENABLED = "shizuku_force_stop_enabled";
-    private static final String KEY_SHIZUKU_FORCE_STOP_CONSENTED = "shizuku_force_stop_consented_json";
-    private static final String KEY_LAST_CLEANUP_RESULT = "last_cleanup_result_json";
+    // Legacy cleanup preference keys (removed in v1.3.0 Stable; cleaned up safely on backup import, never executed)
+    private static final String[] LEGACY_REMOVED_CLEANUP_KEYS = new String[]{
+            "pre_launch_cleanup_enabled",
+            "pre_launch_cleanup_mode",
+            "pre_launch_cleanup_scope",
+            "pre_launch_cleanup_wait_sec",
+            "cleanup_excluded_packages_json",
+            "shizuku_force_stop_enabled",
+            "shizuku_force_stop_consented_json",
+            "last_cleanup_result_json"
+    };
 
-    // Launch Reliability (v1.3.0)
+    // Launch Reliability & Diagnostics
     private static final String KEY_AUTO_RETRY_FAILED_LAUNCH = "auto_retry_failed_launch";
     private static final String KEY_DIAGNOSTIC_LOGS = "launch_diagnostic_logs_json";
     private static final int MAX_DIAGNOSTIC_LOGS = 120;
 
-    // Wi-Fi Guard
+    // Wi-Fi Guard (Event-Driven Fast Reconnect Engine)
     private static final String KEY_WIFI_GUARD_ENABLED = "wifi_guard_enabled";
     private static final String KEY_WIFI_BOOT_CONNECT_ENABLED = "wifi_boot_connect_enabled";
     private static final String KEY_WIFI_SSID_LIST = "wifi_ssid_list_json";
+    private static final String KEY_WIFI_SPEED_MODE = "wifi_speed_mode";
+    private static final String KEY_WIFI_CHECK_INTERVAL_SEC = "wifi_check_interval_sec";
 
     // Bluetooth Reconnect
     private static final String KEY_BT_AUTO_RECONNECT = "bt_auto_reconnect_enabled";
@@ -60,21 +62,19 @@ public final class PrefsManager {
     private static final String KEY_AUTO_CHECK_UPDATE = "ota_auto_check_enabled";
     private static final String KEY_AUTO_DOWNLOAD_INSTALL = "ota_auto_download_install";
     private static final String KEY_INCLUDE_BETA_UPDATES = "ota_include_beta";
+    private static final String KEY_LAST_OTA_DIAGNOSTIC = "ota_last_diagnostic_summary";
 
-    public static final int CURRENT_BACKUP_FORMAT_VERSION = 3;
+    public static final int CURRENT_BACKUP_FORMAT_VERSION = 4;
 
     // Default values exposed as constants for deterministic testing
     public static final String DEFAULT_THEME_MODE = THEME_SYSTEM;
     public static final boolean DEFAULT_AUTO_START_ENABLED = true;
     public static final boolean DEFAULT_RETURN_HOME_ENABLED = true;
-    public static final boolean DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED = false;
-    public static final String DEFAULT_PRE_LAUNCH_CLEANUP_MODE = CleanupMode.AUTO;
-    public static final String DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE = BackgroundCleanupPolicy.SCOPE_ALL_USER_APPS;
-    public static final int DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC = BackgroundCleanupPolicy.DEFAULT_WAIT_SECONDS;
-    public static final boolean DEFAULT_SHIZUKU_FORCE_STOP_ENABLED = false;
     public static final boolean DEFAULT_AUTO_RETRY_FAILED_LAUNCH = false;
     public static final boolean DEFAULT_WIFI_GUARD_ENABLED = false;
     public static final boolean DEFAULT_WIFI_BOOT_CONNECT_ENABLED = true;
+    public static final String DEFAULT_WIFI_SPEED_MODE = WifiReconnectConfig.MODE_TURBO;
+    public static final int DEFAULT_WIFI_CHECK_INTERVAL_SEC = WifiReconnectConfig.DEFAULT_TURBO_INTERVAL_SEC;
     public static final boolean DEFAULT_BT_AUTO_RECONNECT = false;
     public static final boolean DEFAULT_GEMINI_DIRECT_VOICE = true;
     public static final boolean DEFAULT_AUTO_CHECK_UPDATE = true;
@@ -117,92 +117,6 @@ public final class PrefsManager {
         getPrefs(context).edit().putBoolean(KEY_RETURN_HOME_ENABLED, enabled).apply();
     }
 
-    public static boolean isPreLaunchCleanupEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED);
-    }
-
-    public static void setPreLaunchCleanupEnabled(Context context, boolean enabled) {
-        getPrefs(context).edit().putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, enabled).apply();
-    }
-
-    public static String getPreLaunchCleanupMode(Context context) {
-        return CleanupMode.normalize(
-                getPrefs(context).getString(KEY_PRE_LAUNCH_CLEANUP_MODE, DEFAULT_PRE_LAUNCH_CLEANUP_MODE));
-    }
-
-    public static void setPreLaunchCleanupMode(Context context, String mode) {
-        getPrefs(context).edit()
-                .putString(KEY_PRE_LAUNCH_CLEANUP_MODE, CleanupMode.normalize(mode))
-                .apply();
-    }
-
-    public static String getPreLaunchCleanupScope(Context context) {
-        String raw = getPrefs(context).getString(KEY_PRE_LAUNCH_CLEANUP_SCOPE, DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE);
-        return BackgroundCleanupPolicy.normalizeScope(raw);
-    }
-
-    public static void setPreLaunchCleanupScope(Context context, String scope) {
-        getPrefs(context).edit()
-                .putString(KEY_PRE_LAUNCH_CLEANUP_SCOPE, BackgroundCleanupPolicy.normalizeScope(scope))
-                .apply();
-    }
-
-    public static int getPreLaunchCleanupWaitSeconds(Context context) {
-        int raw = getPrefs(context).getInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC, DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC);
-        return BackgroundCleanupPolicy.normalizeWaitSeconds(raw);
-    }
-
-    public static void setPreLaunchCleanupWaitSeconds(Context context, int seconds) {
-        getPrefs(context).edit()
-                .putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC, BackgroundCleanupPolicy.normalizeWaitSeconds(seconds))
-                .apply();
-    }
-
-    public static Set<String> getCleanupExcludedPackages(Context context) {
-        return readStringSetJson(getPrefs(context).getString(KEY_CLEANUP_EXCLUDED_PACKAGES, "[]"));
-    }
-
-    public static void saveCleanupExcludedPackages(Context context, Set<String> packages) {
-        getPrefs(context).edit()
-                .putString(KEY_CLEANUP_EXCLUDED_PACKAGES, writeStringSetJson(packages).toString())
-                .apply();
-    }
-
-    public static boolean isShizukuForceStopEnabled(Context context) {
-        return getPrefs(context).getBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, DEFAULT_SHIZUKU_FORCE_STOP_ENABLED);
-    }
-
-    public static void setShizukuForceStopEnabled(Context context, boolean enabled) {
-        getPrefs(context).edit().putBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, enabled).apply();
-    }
-
-    public static Set<String> getShizukuForceStopConsentedPackages(Context context) {
-        return readStringSetJson(getPrefs(context).getString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, "[]"));
-    }
-
-    public static void saveShizukuForceStopConsentedPackages(Context context, Set<String> packages) {
-        getPrefs(context).edit()
-                .putString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, writeStringSetJson(packages).toString())
-                .apply();
-    }
-
-    public static void saveLastCleanupResult(Context context, CleanupMode.CleanupResult result) {
-        if (context == null || result == null) return;
-        getPrefs(context).edit()
-                .putString(KEY_LAST_CLEANUP_RESULT, result.toJson().toString())
-                .apply();
-    }
-
-    public static CleanupMode.CleanupResult getLastCleanupResult(Context context) {
-        if (context == null) return null;
-        return CleanupMode.CleanupResult.fromJson(getPrefs(context).getString(KEY_LAST_CLEANUP_RESULT, ""));
-    }
-
-    public static void clearLastCleanupResult(Context context) {
-        if (context == null) return;
-        getPrefs(context).edit().remove(KEY_LAST_CLEANUP_RESULT).apply();
-    }
-
     public static boolean isAutoRetryFailedLaunchEnabled(Context context) {
         return getPrefs(context).getBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, DEFAULT_AUTO_RETRY_FAILED_LAUNCH);
     }
@@ -227,13 +141,35 @@ public final class PrefsManager {
         getPrefs(context).edit().putBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, enabled).apply();
     }
 
+    public static String getWifiSpeedMode(Context context) {
+        return WifiReconnectConfig.normalizeSpeedMode(
+                getPrefs(context).getString(KEY_WIFI_SPEED_MODE, DEFAULT_WIFI_SPEED_MODE));
+    }
+
+    public static void setWifiSpeedMode(Context context, String mode) {
+        getPrefs(context).edit()
+                .putString(KEY_WIFI_SPEED_MODE, WifiReconnectConfig.normalizeSpeedMode(mode))
+                .apply();
+    }
+
+    public static int getWifiCheckIntervalSeconds(Context context) {
+        int raw = getPrefs(context).getInt(KEY_WIFI_CHECK_INTERVAL_SEC, DEFAULT_WIFI_CHECK_INTERVAL_SEC);
+        return WifiReconnectConfig.normalizeCheckIntervalSec(raw);
+    }
+
+    public static void setWifiCheckIntervalSeconds(Context context, int seconds) {
+        getPrefs(context).edit()
+                .putInt(KEY_WIFI_CHECK_INTERVAL_SEC, WifiReconnectConfig.normalizeCheckIntervalSec(seconds))
+                .apply();
+    }
+
     public static List<String> getWifiSsidList(Context context) {
         List<String> list = new ArrayList<>();
         String json = getPrefs(context).getString(KEY_WIFI_SSID_LIST, "[]");
         try {
             JSONArray array = new JSONArray(json);
             for (int i = 0; i < array.length(); i++) {
-                String ssid = array.optString(i, "").trim();
+                String ssid = WifiReconnectConfig.normalizeSsid(array.optString(i, ""));
                 if (!ssid.isEmpty()) {
                     list.add(ssid);
                 }
@@ -245,9 +181,12 @@ public final class PrefsManager {
 
     public static void saveWifiSsidList(Context context, List<String> ssids) {
         JSONArray array = new JSONArray();
-        for (String s : ssids) {
-            if (s != null && !s.trim().isEmpty()) {
-                array.put(s.trim());
+        if (ssids != null) {
+            for (String s : ssids) {
+                String normalized = WifiReconnectConfig.normalizeSsid(s);
+                if (!normalized.isEmpty()) {
+                    array.put(normalized);
+                }
             }
         }
         getPrefs(context).edit().putString(KEY_WIFI_SSID_LIST, array.toString()).apply();
@@ -309,6 +248,18 @@ public final class PrefsManager {
         getPrefs(context).edit().putBoolean(KEY_INCLUDE_BETA_UPDATES, enabled).apply();
     }
 
+    public static void saveLastOtaDiagnostic(Context context, String summary) {
+        if (context == null) return;
+        getPrefs(context).edit()
+                .putString(KEY_LAST_OTA_DIAGNOSTIC, summary == null ? "" : summary)
+                .apply();
+    }
+
+    public static String getLastOtaDiagnostic(Context context) {
+        if (context == null) return "";
+        return getPrefs(context).getString(KEY_LAST_OTA_DIAGNOSTIC, "");
+    }
+
     public static List<LaunchItem> getLaunchQueue(Context context) {
         return parseLaunchQueueJson(getPrefs(context).getString(KEY_LAUNCH_QUEUE, "[]"));
     }
@@ -354,11 +305,12 @@ public final class PrefsManager {
     }
 
     /**
-     * Exports privacy-safe diagnostic text (no passwords, SSIDs, search queries, or screen content).
+     * Exports privacy-safe diagnostic text (no passwords, real SSIDs, BSSID/MAC, search queries,
+     * tokens, or screen content).
      */
     public static String exportPrivacySafeDiagnosticsText(Context context) {
         StringBuilder sb = new StringBuilder();
-        sb.append("FYT-AutoStart 診斷報告\n");
+        sb.append("FYT-AutoStart 啟動與網路診斷報告\n");
         sb.append("App Version: ").append(BuildConfig.VERSION_NAME)
                 .append(" (code=").append(BuildConfig.VERSION_CODE).append(")\n");
         sb.append("Package: ").append(context.getPackageName()).append('\n');
@@ -368,88 +320,40 @@ public final class PrefsManager {
                 .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
                 .append("\n\n");
 
-        CleanupCapabilityEvaluator.DeviceEnvironment env =
-                CleanupEngine.inspectEnvironment(context, LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
-        String reqMode = getPreLaunchCleanupMode(context);
-        CleanupCapabilityEvaluator.ResolutionResult res = CleanupCapabilityEvaluator.resolve(reqMode, env);
-        CleanupCapabilityEvaluator.BackendAssessment fytAssess =
-                CleanupCapabilityEvaluator.assessConcreteBackend(CleanupMode.FYT_OEM, env);
+        List<LaunchItem> queue = getLaunchQueue(context);
+        int enabledCount = LaunchItem.countEnabledItems(queue);
+        int totalEnabledWait = LaunchItem.computeEnabledDelayTotalSeconds(queue);
 
-        sb.append("=== 清理能力狀態 ===\n");
-        sb.append("清理開關: ").append(isPreLaunchCleanupEnabled(context)).append('\n');
-        sb.append("選擇模式: ").append(reqMode).append('\n');
-        sb.append("FYT 原廠模式狀態: ").append(fytAssess.status.name())
-                .append(" (").append(fytAssess.statusBadge).append(")\n");
-        sb.append("實際解析後端: ").append(res.resolvedBackendId.isEmpty() ? "<none>" : res.resolvedBackendId)
-                .append(" (").append(res.status.name()).append(")\n");
-        sb.append("說明: ").append(res.explanation).append('\n');
-        sb.append("範圍: ").append(getPreLaunchCleanupScope(context))
-                .append(", 等待: ").append(getPreLaunchCleanupWaitSeconds(context)).append("s\n");
-        sb.append("自動重試: ").append(isAutoRetryFailedLaunchEnabled(context))
-                .append(", Usage Access: ").append(AppLaunchReliabilityHelper.hasUsageStatsPermission(context))
+        sb.append("=== 啟動序列狀態 ===\n");
+        sb.append("開機自動執行: ").append(isAutoStartEnabled(context))
+                .append("｜啟動完畢返回桌面: ").append(isReturnHomeEnabled(context)).append('\n');
+        sb.append("啟動清單: 已啟用 ").append(enabledCount).append(" / 共 ").append(queue.size()).append(" 項")
+                .append("｜總設定等待時間: ").append(totalEnabledWait).append(" 秒（僅計已啟用項目）\n");
+        sb.append("啟動失敗自動重試: ").append(isAutoRetryFailedLaunchEnabled(context))
+                .append("｜Usage Access: ").append(AppLaunchReliabilityHelper.hasUsageStatsPermission(context))
+                .append('\n');
+        sb.append("Gemini 語音無障礙: ").append(AssistTriggerAccessibilityService.getHonestStatusSummary(context))
                 .append("\n\n");
 
-        RecentsAccessibilityGateway recentsGw = AndroidRecentsAccessibilityGateway.getGateway(context);
-        if (recentsGw != null) {
-            RecentsAccessibilityGateway.AccessibilityHealth h = recentsGw.snapshot();
-            sb.append("=== 獨立最近任務無障礙狀態與生命週期 ===\n");
-            sb.append("無障礙授權: ").append(h.authorization.name())
-                    .append(" (").append(h.getAuthorizationLabel()).append(")")
-                    .append("｜服務連線: ").append(h.connection.name())
-                    .append(" (").append(h.getConnectionLabel()).append(")\n");
-            sb.append("會話狀態: ").append(h.session.name())
-                    .append("｜gen=").append(h.serviceGeneration)
-                    .append("｜ownPid=").append(h.ownPid)
-                    .append("｜矛盾/未知=").append(h.hasContradictionOrUnknown()).append('\n');
-            sb.append("最近事件來源: ").append(h.lastEventSource)
-                    .append("｜原因: ").append(h.lastReason).append('\n');
-            List<RecentsAccessibilityGateway.LifecycleEvent> evs = recentsGw.getRecentLifecycleEvents();
-            int startIdx = Math.max(0, evs.size() - 15);
-            for (int i = evs.size() - 1; i >= startIdx; i--) {
-                RecentsAccessibilityGateway.LifecycleEvent ev = evs.get(i);
-                sb.append("  * ").append(ev.eventType)
-                        .append(" auth=").append(ev.authBefore.name()).append("->").append(ev.authAfter.name())
-                        .append(" conn=").append(ev.connBefore.name()).append("->").append(ev.connAfter.name())
-                        .append(" gen=").append(ev.serviceGeneration)
-                        .append(" pid=").append(ev.pidBefore).append("->").append(ev.pidAfter)
-                        .append(" (").append(ev.reason).append(")\n");
-            }
-            sb.append('\n');
+        sb.append("=== Wi-Fi 守護引擎摘要（SSID 已預設去敏） ===\n");
+        sb.append("Wi-Fi 守護: ").append(isWifiGuardEnabled(context))
+                .append("｜開機連線: ").append(isWifiBootConnectEnabled(context)).append('\n');
+        String wifiMode = getWifiSpeedMode(context);
+        int wifiInterval = getWifiCheckIntervalSeconds(context);
+        sb.append("重連節奏: ").append(WifiReconnectConfig.getModeDisplayLabel(wifiMode, wifiInterval)).append('\n');
+        sb.append("已指定 SSID 數量: ").append(getWifiSsidList(context).size()).append('\n');
+        String wifiTelemetry = SequentialLaunchService.getWifiGuardDiagnosticSummary();
+        if (!wifiTelemetry.isEmpty()) {
+            sb.append(wifiTelemetry).append('\n');
         }
+        sb.append('\n');
 
-        CleanupMode.CleanupResult last = getLastCleanupResult(context);
-        sb.append("=== 最近一次清理結果 ===\n");
-        if (last == null) {
-            sb.append("尚未執行清理\n\n");
-        } else {
-            sb.append(last.toCompactSummary()).append('\n');
-            sb.append("作用類型: ").append(CleanupMode.getActionKindLabel(last.actionKind)).append('\n');
-            sb.append("分項確認: 任務移除(RECENTS)=").append(last.confirmedTaskRemovedCount)
-                    .append(", 程序回收(PROCESS)=").append(last.confirmedProcessGoneCount)
-                    .append(", stopped旗標轉變=").append(last.confirmedStoppedFlagCount)
-                    .append(", 程序重啟=").append(last.restartedProcessCount)
-                    .append(", 未驗證=").append(last.unverifiedCount).append('\n');
-            if (!last.beforeAfterEvidence.isEmpty()) {
-                sb.append("前後證據: ").append(last.beforeAfterEvidence).append('\n');
-            }
-            if (!last.limitationNote.isEmpty()) {
-                sb.append("限制說明: ").append(last.limitationNote).append('\n');
-            }
-            for (CleanupMode.CleanupItemResult item : last.items) {
-                sb.append("  - ").append(item.packageName)
-                        .append(" : ").append(item.status.name())
-                        .append(" (").append(item.detail).append(")\n");
-            }
-            sb.append('\n');
-        }
-
-        FytCleanupDiagnosticSession fytSession = FytDiagnosticManager.loadSession(context);
-        if (fytSession != null && fytSession.hasExportableData()) {
-            sb.append("=== FYT 原廠清理診斷紀錄狀態 ===\n");
-            sb.append("會話: ").append(fytSession.sessionId)
-                    .append("｜階段: ").append(FytCleanupDiagnosticSession.getStageLabel(fytSession.stage))
-                    .append("｜測試 App 數: ").append(fytSession.selectedTestPackages.size()).append("\n\n");
-        }
+        sb.append("=== OTA 更新摘要 ===\n");
+        sb.append("自動檢查: ").append(isAutoCheckUpdateEnabled(context))
+                .append("｜接收 Beta: ").append(isIncludeBetaUpdatesEnabled(context))
+                .append("｜自動下載安裝: ").append(isAutoDownloadInstallEnabled(context)).append('\n');
+        String lastOta = getLastOtaDiagnostic(context);
+        sb.append("最近檢查: ").append(lastOta.isEmpty() ? "尚未紀錄" : lastOta).append("\n\n");
 
         LaunchSequenceCheckpoint.Checkpoint cp = LaunchSequenceCheckpoint.load(context);
         if (cp != null && !cp.isTerminal()) {
@@ -459,14 +363,13 @@ public final class PrefsManager {
                     .append(" (").append(LaunchSequenceCheckpoint.getStateLabel(cp.state)).append(")\n");
             sb.append("進度: index=").append(cp.currentIndex)
                     .append("/").append(cp.queueSize)
-                    .append("｜清理已嘗試: ").append(cp.cleanupAttempted)
-                    .append(" (").append(cp.cleanupBackend).append(" / ").append(cp.cleanupOutcome).append(")\n");
-            sb.append("ownerPid=").append(cp.ownerProcessPid)
+                    .append("｜itemId=").append(cp.currentItemId)
+                    .append("｜ownerPid=").append(cp.ownerProcessPid)
                     .append("｜bootCount=").append(cp.bootCount)
                     .append("｜reason=").append(cp.reason).append("\n\n");
         }
 
-        sb.append("=== 啟動與序列診斷紀錄 ===\n");
+        sb.append("=== 啟動與系統診斷紀錄 ===\n");
         List<String> logs = getDiagnosticLogs(context);
         if (logs.isEmpty()) {
             sb.append("（無紀錄）\n");
@@ -478,40 +381,13 @@ public final class PrefsManager {
         return sb.toString();
     }
 
-    private static Set<String> readStringSetJson(String json) {
-        Set<String> set = new LinkedHashSet<>();
-        try {
-            JSONArray array = new JSONArray(json);
-            for (int i = 0; i < array.length(); i++) {
-                String v = array.optString(i, "").trim();
-                if (!v.isEmpty()) {
-                    set.add(v);
-                }
-            }
-        } catch (JSONException ignored) {
-        }
-        return set;
-    }
-
-    private static JSONArray writeStringSetJson(Set<String> values) {
-        JSONArray array = new JSONArray();
-        if (values != null) {
-            for (String v : values) {
-                if (v != null && !v.trim().isEmpty()) {
-                    array.put(v.trim());
-                }
-            }
-        }
-        return array;
-    }
-
     public static List<LaunchItem> parseLaunchQueueJson(String json) {
         List<LaunchItem> items = new ArrayList<>();
         try {
             JSONArray array = new JSONArray(json);
             for (int i = 0; i < array.length(); i++) {
                 JSONObject obj = array.getJSONObject(i);
-                LaunchItem item = parseLaunchItem(obj);
+                LaunchItem item = parseLaunchItem(obj, false);
                 if (item != null) {
                     items.add(item);
                 }
@@ -522,47 +398,84 @@ public final class PrefsManager {
     }
 
     public static LaunchItem parseLaunchItem(JSONObject obj) {
+        try {
+            return parseLaunchItem(obj, false);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    public static LaunchItem parseLaunchItem(JSONObject obj, boolean strictValidation) throws JSONException {
         String type = obj.optString("type", LaunchItem.TYPE_APP);
         int delay = obj.optInt("delaySeconds", 5);
+        if (strictValidation && obj.has("delaySeconds") && !(obj.get("delaySeconds") instanceof Number)) {
+            throw new JSONException("啟動項目欄位 delaySeconds 必須為整數");
+        }
+        boolean enabled = true;
+        if (obj.has("enabled")) {
+            Object rawEnabled = obj.get("enabled");
+            if (rawEnabled instanceof Boolean) {
+                enabled = (Boolean) rawEnabled;
+            } else if (strictValidation) {
+                throw new JSONException("啟動項目欄位 enabled 必須為布林值");
+            }
+        }
+        String stableId = obj.optString("id", "").trim();
+
+        LaunchItem item;
         switch (type) {
             case LaunchItem.TYPE_VOLUME:
-                return LaunchItem.createVolume(obj.optInt("volumePercent", 50), delay);
+                item = LaunchItem.createVolume(obj.optInt("volumePercent", 50), delay);
+                break;
             case LaunchItem.TYPE_MEDIA_KEY:
-                return LaunchItem.createMediaKey(
+                item = LaunchItem.createMediaKey(
                         obj.optString("mediaAction", LaunchItem.MEDIA_PLAY),
                         obj.optString("targetPackage", LaunchItem.MEDIA_TARGET_AUTO_PREVIOUS),
                         obj.optString("targetAppName", ""),
                         delay);
-            case LaunchItem.TYPE_PLAYLIST_SEARCH:
+                break;
+            case LaunchItem.TYPE_PLAYLIST_SEARCH: {
                 String query = obj.optString("searchQuery", "");
-                if (!query.isEmpty()) {
-                    return LaunchItem.createPlaylistSearch(
-                            query,
-                            obj.optString("targetPackage", ""),
-                            obj.optString("targetAppName", ""),
-                            delay);
-                }
-                return null;
+                if (query.isEmpty()) return null;
+                item = LaunchItem.createPlaylistSearch(
+                        query,
+                        obj.optString("targetPackage", ""),
+                        obj.optString("targetAppName", ""),
+                        delay);
+                break;
+            }
             case LaunchItem.TYPE_APP:
-            default:
+            default: {
                 String pkg = obj.optString("packageName", "");
                 String name = obj.optString("appName", pkg);
                 boolean recreateTask = obj.optBoolean("recreateTask", false);
-                if (!pkg.isEmpty()) {
-                    return LaunchItem.createApp(pkg, name, delay, recreateTask);
+                if (strictValidation && obj.has("recreateTask") && !(obj.get("recreateTask") instanceof Boolean)) {
+                    throw new JSONException("啟動項目欄位 recreateTask 必須為布林值");
                 }
-                return null;
+                if (pkg.isEmpty()) return null;
+                item = LaunchItem.createApp(pkg, name, delay, recreateTask);
+                break;
+            }
         }
+
+        if (!stableId.isEmpty()) {
+            item.setId(stableId);
+        }
+        item.setEnabled(enabled);
+        return item;
     }
 
     public static JSONArray serializeLaunchQueue(List<LaunchItem> items) {
         JSONArray array = new JSONArray();
         if (items == null) return array;
         for (LaunchItem item : items) {
+            if (item == null) continue;
             try {
                 JSONObject obj = new JSONObject();
+                obj.put("id", item.getId());
                 obj.put("type", item.getType());
                 obj.put("delaySeconds", item.getDelaySeconds());
+                obj.put("enabled", item.isEnabled());
                 obj.put("packageName", item.getPackageName());
                 obj.put("appName", item.getAppName());
                 obj.put("volumePercent", item.getVolumePercent());
@@ -580,23 +493,19 @@ public final class PrefsManager {
 
     /**
      * Pure-Java representation of backed-up preferences.
-     * High-side-effect force-stop privileges and OS permission states are NEVER trusted from JSON import.
+     * Legacy background cleanup keys from v1.3.0-beta.1..diag.3 are intentionally ignored in v1.3.0 Stable.
      */
     public static final class BackupSnapshot {
         public String themeMode = DEFAULT_THEME_MODE;
         public boolean autoStartEnabled = DEFAULT_AUTO_START_ENABLED;
         public boolean returnHomeEnabled = DEFAULT_RETURN_HOME_ENABLED;
-        public boolean preLaunchCleanupEnabled = DEFAULT_PRE_LAUNCH_CLEANUP_ENABLED;
-        public String preLaunchCleanupMode = DEFAULT_PRE_LAUNCH_CLEANUP_MODE;
-        public String preLaunchCleanupScope = DEFAULT_PRE_LAUNCH_CLEANUP_SCOPE;
-        public int preLaunchCleanupWaitSeconds = DEFAULT_PRE_LAUNCH_CLEANUP_WAIT_SEC;
-        public Set<String> cleanupExcludedPackages = new LinkedHashSet<>();
-        public boolean shizukuForceStopEnabled = false; // always false after import until locally confirmed
         public boolean autoRetryFailedLaunch = DEFAULT_AUTO_RETRY_FAILED_LAUNCH;
         public List<LaunchItem> launchQueue = new ArrayList<>();
 
         public boolean wifiGuardEnabled = DEFAULT_WIFI_GUARD_ENABLED;
         public boolean wifiBootConnectEnabled = DEFAULT_WIFI_BOOT_CONNECT_ENABLED;
+        public String wifiSpeedMode = DEFAULT_WIFI_SPEED_MODE;
+        public int wifiCheckIntervalSeconds = DEFAULT_WIFI_CHECK_INTERVAL_SEC;
         public List<String> wifiSsidList = new ArrayList<>();
 
         public boolean btAutoReconnectEnabled = DEFAULT_BT_AUTO_RECONNECT;
@@ -611,6 +520,7 @@ public final class PrefsManager {
 
         public boolean hasLaunchQueue = false;
         public boolean hasWifiSsidList = false;
+        public boolean ignoredLegacyCleanupFields = false;
     }
 
     public static final class BackupParseResult {
@@ -634,22 +544,20 @@ public final class PrefsManager {
         root.put("themeMode", normalizeThemeMode(snapshot.themeMode));
         root.put("autoStartEnabled", snapshot.autoStartEnabled);
         root.put("returnHomeEnabled", snapshot.returnHomeEnabled);
-        root.put("preLaunchCleanupEnabled", snapshot.preLaunchCleanupEnabled);
-        root.put("preLaunchCleanupMode", CleanupMode.normalize(snapshot.preLaunchCleanupMode));
-        root.put("preLaunchCleanupScope", BackgroundCleanupPolicy.normalizeScope(snapshot.preLaunchCleanupScope));
-        root.put("preLaunchCleanupWaitSeconds",
-                BackgroundCleanupPolicy.normalizeWaitSeconds(snapshot.preLaunchCleanupWaitSeconds));
-        root.put("cleanupExcludedPackages", writeStringSetJson(snapshot.cleanupExcludedPackages));
         root.put("autoRetryFailedLaunch", snapshot.autoRetryFailedLaunch);
         root.put("launchQueue", serializeLaunchQueue(snapshot.launchQueue));
 
         root.put("wifiGuardEnabled", snapshot.wifiGuardEnabled);
         root.put("wifiBootConnectEnabled", snapshot.wifiBootConnectEnabled);
+        root.put("wifiSpeedMode", WifiReconnectConfig.normalizeSpeedMode(snapshot.wifiSpeedMode));
+        root.put("wifiCheckIntervalSeconds",
+                WifiReconnectConfig.normalizeCheckIntervalSec(snapshot.wifiCheckIntervalSeconds));
         JSONArray wifiArr = new JSONArray();
         if (snapshot.wifiSsidList != null) {
             for (String ssid : snapshot.wifiSsidList) {
-                if (ssid != null && !ssid.trim().isEmpty()) {
-                    wifiArr.put(ssid.trim());
+                String normalized = WifiReconnectConfig.normalizeSsid(ssid);
+                if (!normalized.isEmpty()) {
+                    wifiArr.put(normalized);
                 }
             }
         }
@@ -669,8 +577,9 @@ public final class PrefsManager {
     }
 
     /**
-     * Parses and validates a backup JSON string (v1, v2, or v3) without mutating persisted state.
-     * High-side-effect force-stop flags cannot be enabled via JSON import and require local consent.
+     * Parses and validates a backup JSON string (v1, v2, v3, or v4) without mutating persisted state.
+     * Legacy cleanup fields (e.g. preLaunchCleanupEnabled, preLaunchCleanupMode, shizukuForceStopEnabled)
+     * are safely ignored and never reactivate any removed cleanup behavior.
      */
     public static BackupParseResult parseAndValidateBackupJson(String jsonStr) {
         if (jsonStr == null || jsonStr.trim().isEmpty()) {
@@ -683,6 +592,15 @@ public final class PrefsManager {
             }
 
             BackupSnapshot snapshot = new BackupSnapshot();
+
+            if (root.has("preLaunchCleanupEnabled")
+                    || root.has("preLaunchCleanupMode")
+                    || root.has("preLaunchCleanupScope")
+                    || root.has("preLaunchCleanupWaitSeconds")
+                    || root.has("cleanupExcludedPackages")
+                    || root.has("shizukuForceStopEnabled")) {
+                snapshot.ignoredLegacyCleanupFields = true;
+            }
 
             if (root.has("themeMode")) {
                 Object rawTheme = root.get("themeMode");
@@ -697,43 +615,6 @@ public final class PrefsManager {
             if (root.has("returnHomeEnabled")) {
                 snapshot.returnHomeEnabled = requireBoolean(root, "returnHomeEnabled");
             }
-            if (root.has("preLaunchCleanupEnabled")) {
-                snapshot.preLaunchCleanupEnabled = requireBoolean(root, "preLaunchCleanupEnabled");
-            }
-            if (root.has("preLaunchCleanupMode")) {
-                Object rawMode = root.get("preLaunchCleanupMode");
-                if (!(rawMode instanceof String)) {
-                    return new BackupParseResult(false, null, "欄位 preLaunchCleanupMode 型別錯誤");
-                }
-                snapshot.preLaunchCleanupMode = CleanupMode.normalize((String) rawMode);
-            }
-            if (root.has("preLaunchCleanupScope")) {
-                Object rawScope = root.get("preLaunchCleanupScope");
-                if (!(rawScope instanceof String)) {
-                    return new BackupParseResult(false, null, "欄位 preLaunchCleanupScope 型別錯誤");
-                }
-                snapshot.preLaunchCleanupScope = BackgroundCleanupPolicy.normalizeScope((String) rawScope);
-            }
-            if (root.has("preLaunchCleanupWaitSeconds")) {
-                snapshot.preLaunchCleanupWaitSeconds = BackgroundCleanupPolicy.normalizeWaitSeconds(
-                        requireInt(root, "preLaunchCleanupWaitSeconds"));
-            }
-            if (root.has("cleanupExcludedPackages")) {
-                JSONArray exclArr = root.getJSONArray("cleanupExcludedPackages");
-                for (int i = 0; i < exclArr.length(); i++) {
-                    Object entry = exclArr.get(i);
-                    if (!(entry instanceof String)) {
-                        return new BackupParseResult(false, null, "欄位 cleanupExcludedPackages 包含非字串項目");
-                    }
-                    String pkg = ((String) entry).trim();
-                    if (CleanupCapabilityEvaluator.isValidPackageName(pkg)) {
-                        snapshot.cleanupExcludedPackages.add(pkg);
-                    }
-                }
-            }
-            // Security invariant: high-side-effect force-stop NEVER auto-enables from JSON import
-            snapshot.shizukuForceStopEnabled = false;
-
             if (root.has("autoRetryFailedLaunch")) {
                 snapshot.autoRetryFailedLaunch = requireBoolean(root, "autoRetryFailedLaunch");
             }
@@ -743,7 +624,7 @@ public final class PrefsManager {
                 snapshot.hasLaunchQueue = true;
                 for (int i = 0; i < queueArr.length(); i++) {
                     JSONObject itemObj = queueArr.getJSONObject(i);
-                    LaunchItem item = parseLaunchItem(itemObj);
+                    LaunchItem item = parseLaunchItem(itemObj, true);
                     if (item != null) {
                         snapshot.launchQueue.add(item);
                     }
@@ -756,6 +637,17 @@ public final class PrefsManager {
             if (root.has("wifiBootConnectEnabled")) {
                 snapshot.wifiBootConnectEnabled = requireBoolean(root, "wifiBootConnectEnabled");
             }
+            if (root.has("wifiSpeedMode")) {
+                Object rawMode = root.get("wifiSpeedMode");
+                if (!(rawMode instanceof String)) {
+                    return new BackupParseResult(false, null, "欄位 wifiSpeedMode 型別錯誤");
+                }
+                snapshot.wifiSpeedMode = WifiReconnectConfig.normalizeSpeedMode((String) rawMode);
+            }
+            if (root.has("wifiCheckIntervalSeconds")) {
+                snapshot.wifiCheckIntervalSeconds = WifiReconnectConfig.normalizeCheckIntervalSec(
+                        requireInt(root, "wifiCheckIntervalSeconds"));
+            }
             if (root.has("wifiSsidList")) {
                 JSONArray wifiArr = root.getJSONArray("wifiSsidList");
                 snapshot.hasWifiSsidList = true;
@@ -764,7 +656,7 @@ public final class PrefsManager {
                     if (!(entry instanceof String)) {
                         return new BackupParseResult(false, null, "欄位 wifiSsidList 包含非字串項目");
                     }
-                    String s = ((String) entry).trim();
+                    String s = WifiReconnectConfig.normalizeSsid((String) entry);
                     if (!s.isEmpty()) {
                         snapshot.wifiSsidList.add(s);
                     }
@@ -820,16 +712,13 @@ public final class PrefsManager {
         snapshot.themeMode = getThemeMode(context);
         snapshot.autoStartEnabled = isAutoStartEnabled(context);
         snapshot.returnHomeEnabled = isReturnHomeEnabled(context);
-        snapshot.preLaunchCleanupEnabled = isPreLaunchCleanupEnabled(context);
-        snapshot.preLaunchCleanupMode = getPreLaunchCleanupMode(context);
-        snapshot.preLaunchCleanupScope = getPreLaunchCleanupScope(context);
-        snapshot.preLaunchCleanupWaitSeconds = getPreLaunchCleanupWaitSeconds(context);
-        snapshot.cleanupExcludedPackages = getCleanupExcludedPackages(context);
         snapshot.autoRetryFailedLaunch = isAutoRetryFailedLaunchEnabled(context);
         snapshot.launchQueue = getLaunchQueue(context);
 
         snapshot.wifiGuardEnabled = isWifiGuardEnabled(context);
         snapshot.wifiBootConnectEnabled = isWifiBootConnectEnabled(context);
+        snapshot.wifiSpeedMode = getWifiSpeedMode(context);
+        snapshot.wifiCheckIntervalSeconds = getWifiCheckIntervalSeconds(context);
         snapshot.wifiSsidList = getWifiSsidList(context);
 
         snapshot.btAutoReconnectEnabled = isBluetoothAutoReconnectEnabled(context);
@@ -849,12 +738,15 @@ public final class PrefsManager {
         public final boolean success;
         public final int queueCount;
         public final int wifiCount;
+        public final boolean ignoredLegacyCleanupFields;
         public final String errorMessage;
 
-        public BackupImportResult(boolean success, int queueCount, int wifiCount, String errorMessage) {
+        public BackupImportResult(boolean success, int queueCount, int wifiCount,
+                                  boolean ignoredLegacyCleanupFields, String errorMessage) {
             this.success = success;
             this.queueCount = queueCount;
             this.wifiCount = wifiCount;
+            this.ignoredLegacyCleanupFields = ignoredLegacyCleanupFields;
             this.errorMessage = errorMessage;
         }
     }
@@ -862,26 +754,19 @@ public final class PrefsManager {
     public static BackupImportResult importBackupJson(Context context, String jsonStr) {
         BackupParseResult parsed = parseAndValidateBackupJson(jsonStr);
         if (!parsed.success || parsed.snapshot == null) {
-            return new BackupImportResult(false, 0, 0, parsed.errorMessage);
+            return new BackupImportResult(false, 0, 0, false, parsed.errorMessage);
         }
 
         BackupSnapshot s = parsed.snapshot;
-        // Validation passed completely; apply all settings atomically
         SharedPreferences.Editor editor = getPrefs(context).edit();
+        // Remove any legacy cleanup keys so old diag/beta data can never linger in active prefs
+        for (String legacyKey : LEGACY_REMOVED_CLEANUP_KEYS) {
+            editor.remove(legacyKey);
+        }
+
         editor.putString(KEY_THEME_MODE, normalizeThemeMode(s.themeMode));
         editor.putBoolean(KEY_AUTO_START_ENABLED, s.autoStartEnabled);
         editor.putBoolean(KEY_RETURN_HOME_ENABLED, s.returnHomeEnabled);
-        editor.putBoolean(KEY_PRE_LAUNCH_CLEANUP_ENABLED, s.preLaunchCleanupEnabled);
-        editor.putString(KEY_PRE_LAUNCH_CLEANUP_MODE, CleanupMode.normalize(s.preLaunchCleanupMode));
-        editor.putString(KEY_PRE_LAUNCH_CLEANUP_SCOPE,
-                BackgroundCleanupPolicy.normalizeScope(s.preLaunchCleanupScope));
-        editor.putInt(KEY_PRE_LAUNCH_CLEANUP_WAIT_SEC,
-                BackgroundCleanupPolicy.normalizeWaitSeconds(s.preLaunchCleanupWaitSeconds));
-        editor.putString(KEY_CLEANUP_EXCLUDED_PACKAGES,
-                writeStringSetJson(s.cleanupExcludedPackages).toString());
-        // Always require fresh local confirmation for high-side-effect force-stop
-        editor.putBoolean(KEY_SHIZUKU_FORCE_STOP_ENABLED, false);
-        editor.putString(KEY_SHIZUKU_FORCE_STOP_CONSENTED, "[]");
         editor.putBoolean(KEY_AUTO_RETRY_FAILED_LAUNCH, s.autoRetryFailedLaunch);
 
         if (s.hasLaunchQueue) {
@@ -889,6 +774,9 @@ public final class PrefsManager {
         }
         editor.putBoolean(KEY_WIFI_GUARD_ENABLED, s.wifiGuardEnabled);
         editor.putBoolean(KEY_WIFI_BOOT_CONNECT_ENABLED, s.wifiBootConnectEnabled);
+        editor.putString(KEY_WIFI_SPEED_MODE, WifiReconnectConfig.normalizeSpeedMode(s.wifiSpeedMode));
+        editor.putInt(KEY_WIFI_CHECK_INTERVAL_SEC,
+                WifiReconnectConfig.normalizeCheckIntervalSec(s.wifiCheckIntervalSeconds));
         if (s.hasWifiSsidList) {
             JSONArray arr = new JSONArray();
             for (String ssid : s.wifiSsidList) arr.put(ssid);
@@ -903,6 +791,7 @@ public final class PrefsManager {
         editor.putBoolean(KEY_INCLUDE_BETA_UPDATES, s.includeBetaUpdatesEnabled);
         editor.apply();
 
-        return new BackupImportResult(true, s.launchQueue.size(), s.wifiSsidList.size(), null);
+        return new BackupImportResult(true, s.launchQueue.size(), s.wifiSsidList.size(),
+                s.ignoredLegacyCleanupFields, null);
     }
 }

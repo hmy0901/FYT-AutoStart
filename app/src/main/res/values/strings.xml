@@ -22,6 +22,23 @@
     <string name="btn_cancel_sequence">取消執行</string>
     <string name="btn_cancel_countdown">取消自動啟動</string>
     <string name="empty_queue_hint">尚未加入任何啟動項目\n點擊上方「新增」加入應用程式、媒體音量或播放控制</string>
+    <string name="queue_header_title">啟動順序（%1$d）</string>
+    <string name="queue_subtitle_empty">長按拖曳或在編輯中調整順序與啟動前等待秒數</string>
+    <string name="queue_subtitle_enabled_ratio">已啟用 %1$d / 共 %2$d 項 · 關閉開關可略過該項與其等待時間</string>
+    <string name="queue_total_wait_footer">總設定等待時間：%1$d 秒（只計已啟用項目，不含連線或啟動耗時）</string>
+
+    <!-- Unified Wait Time Wording -->
+    <string name="wait_before_launch_seconds">啟動前等 %1$d 秒</string>
+    <string name="edit_wait_seconds_label">啟動前等幾秒（0 ~ 300 秒）</string>
+    <string name="item_badge_recreate_task">重建任務</string>
+    <string name="item_badge_disabled">已停用</string>
+    <string name="recreate_task_title">以重建任務模式啟動</string>
+    <string name="recreate_task_desc">重新建立目標 App 的畫面任務，不會清除全部背景 App。（使用 NEW_TASK + CLEAR_TASK，僅套用至此 App，不等於強制停止。）</string>
+
+    <!-- Wi-Fi Guard -->
+    <string name="wifi_guard_policy_hint">僅在 Wi-Fi 未連線時嘗試指定網路；已連線時不切換。</string>
+    <string name="wifi_mode_turbo_desc">極速：斷線立即處理，無可用網路時每 1 秒檢查重試條件。</string>
+    <string name="wifi_mode_custom_desc">自訂：斷線立即處理，無可用網路時每 %1$d 秒檢查重試條件。</string>
 
     <!-- Permissions -->
     <string name="perm_overlay_title">懸浮窗權限</string>
@@ -31,28 +48,21 @@
     <string name="perm_missing">未授權</string>
     <string name="perm_optional_missing">未授權（選用）</string>
 
-    <!-- Cleanup -->
-    <string name="cleanup_switch_title">啟動前清除後台</string>
-    <string name="cleanup_switch_desc">啟動序列前依裝置支援方式執行一次安全清理，自動保護系統與車機關鍵服務，不清除資料與快取。</string>
-    <string name="cleanup_scope_label">清理範圍</string>
-    <string name="cleanup_scope_all">全部一般背景 App（排除受保護項目）</string>
-    <string name="cleanup_scope_queue">僅清理啟動清單中的 App</string>
-    <string name="cleanup_wait_label">清理後等待時間</string>
+    <!-- Launch Reliability & OTA -->
     <string name="auto_retry_switch_title">啟動失敗自動重試（最多 1 次）</string>
     <string name="auto_retry_switch_desc">僅在偵測到明確失敗訊號時重試 1 次；未授權使用情況存取時僅記錄 Intent 已送出，不會盲目重試。</string>
     <string name="btn_view_diagnostics">查看啟動診斷</string>
     <string name="ota_beta_switch_title">接收 Beta 測試版更新 (Prerelease)</string>
 
-    <!-- Notifications & Accessibility -->
+    <!-- Notifications & Accessibility (Gemini Voice Only) -->
     <string name="notif_channel_name">開機序列啟動保活服務</string>
     <string name="notif_channel_desc">用於在背景依序延遲啟動應用程式並維持服務存活</string>
     <string name="accessibility_assist_label">FYT 語音助理浮層觸發</string>
     <string name="accessibility_assist_desc">僅用於模擬系統級 OK Google / 數位助理指令（GLOBAL_ACTION_ASSIST）彈出語音收音浮層，不讀取任何螢幕內容或鍵盤輸入。</string>
-    <string name="accessibility_recents_cleanup_label">FYT 最近任務清理輔助（選用）</string>
-    <string name="accessibility_recents_cleanup_desc">僅在您主動啟用「最近使用任務清理」且執行短暫清理工作（最多 10 秒）時，辨識系統最近任務畫面中的一般 App 卡片並逐項移除；不讀取私人 App 內容、鍵盤、通知或帳密，隨時可於此關閉撤銷。</string>
 
     <!-- Content Descriptions for Accessibility / TalkBack -->
     <string name="cd_drag_handle">長按拖曳調整順序</string>
     <string name="cd_edit_item">編輯此啟動項目</string>
+    <string name="cd_toggle_item_enabled">啟用或停用 %1$s</string>
     <string name="cd_open_settings">前往設定</string>
 </resources>

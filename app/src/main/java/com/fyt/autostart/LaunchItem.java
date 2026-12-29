@@ -1,5 +1,8 @@
 package com.fyt.autostart;
 
+import java.util.List;
+import java.util.UUID;
+
 public class LaunchItem {
     public static final String TYPE_APP = "app";
     public static final String TYPE_VOLUME = "volume";
@@ -13,10 +16,12 @@ public class LaunchItem {
 
     public static final String MEDIA_TARGET_AUTO_PREVIOUS = "__AUTO_PREVIOUS__";
 
+    private String id;
     private String type;
     private String packageName;
     private String appName;
     private int delaySeconds;
+    private boolean enabled = true;
 
     // Control action & launch strategy parameters
     private int volumePercent = 50;
@@ -27,17 +32,25 @@ public class LaunchItem {
     private boolean recreateTask = false;
 
     public LaunchItem(String packageName, String appName, int delaySeconds) {
+        this.id = generateStableId();
         this.type = TYPE_APP;
         this.packageName = packageName;
         this.appName = appName;
         this.delaySeconds = clampDelay(delaySeconds);
+        this.enabled = true;
     }
 
     private LaunchItem(String type, int delaySeconds) {
+        this.id = generateStableId();
         this.type = type;
         this.packageName = "";
         this.appName = "";
         this.delaySeconds = clampDelay(delaySeconds);
+        this.enabled = true;
+    }
+
+    public static String generateStableId() {
+        return "li-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 
     public static LaunchItem createApp(String packageName, String appName, int delaySeconds) {
@@ -79,8 +92,81 @@ public class LaunchItem {
         return item;
     }
 
-    private static int clampDelay(int seconds) {
+    public LaunchItem copy() {
+        LaunchItem cloned = new LaunchItem(getType(), delaySeconds);
+        cloned.setId(getId());
+        cloned.setPackageName(getPackageName());
+        cloned.setAppName(getAppName());
+        cloned.setEnabled(enabled);
+        cloned.setVolumePercent(volumePercent);
+        cloned.setMediaAction(getMediaAction());
+        cloned.setSearchQuery(getSearchQuery());
+        cloned.setTargetPackage(getTargetPackage());
+        cloned.setTargetAppName(getTargetAppName());
+        cloned.setRecreateTask(recreateTask);
+        return cloned;
+    }
+
+    public static int clampDelay(int seconds) {
         return Math.max(0, Math.min(300, seconds));
+    }
+
+    /**
+     * Unified wait wording across list items, editor previews, notifications, and diagnostics.
+     */
+    public static String formatWaitBeforeLaunch(int seconds) {
+        return "啟動前等 " + clampDelay(seconds) + " 秒";
+    }
+
+    public static int countEnabledItems(List<LaunchItem> items) {
+        if (items == null) return 0;
+        int count = 0;
+        for (LaunchItem item : items) {
+            if (item != null && item.isEnabled()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static boolean hasAnyEnabledItem(List<LaunchItem> items) {
+        return countEnabledItems(items) > 0;
+    }
+
+    /**
+     * Sums configured pre-launch delays for enabled items only.
+     * Represents configured wait total (excluding actual network connection or app launch duration).
+     */
+    public static int computeEnabledDelayTotalSeconds(List<LaunchItem> items) {
+        if (items == null) return 0;
+        int total = 0;
+        for (LaunchItem item : items) {
+            if (item != null && item.isEnabled()) {
+                total += clampDelay(item.getDelaySeconds());
+            }
+        }
+        return total;
+    }
+
+    public String getId() {
+        if (id == null || id.trim().isEmpty()) {
+            id = generateStableId();
+        }
+        return id;
+    }
+
+    public void setId(String id) {
+        if (id != null && !id.trim().isEmpty()) {
+            this.id = id.trim();
+        }
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     public String getType() {
@@ -199,7 +285,7 @@ public class LaunchItem {
             case TYPE_APP:
             default:
                 if (recreateTask) {
-                    return getPackageName() + " • 重建任務模式";
+                    return getPackageName() + " • 重建任務";
                 }
                 return getPackageName();
         }

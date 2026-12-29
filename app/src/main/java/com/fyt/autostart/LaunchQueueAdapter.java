@@ -15,6 +15,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.Collections;
 import java.util.List;
@@ -24,8 +25,11 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
     public interface QueueChangeListener {
         void onQueueChanged();
         void onEditItem(int position);
+        void onToggleItemEnabled(int position, boolean enabled);
         void onStartDrag(RecyclerView.ViewHolder viewHolder);
     }
+
+    private static final float DISABLED_CONTENT_ALPHA = 0.55f;
 
     private final Context context;
     private final List<LaunchItem> items;
@@ -50,20 +54,31 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         LaunchItem item = items.get(position);
-        holder.tvAppName.setText((position + 1) + ". " + item.getDisplayTitle());
+        boolean enabled = item.isEnabled();
+        String title = (position + 1) + ". " + item.getDisplayTitle();
+        holder.tvAppName.setText(title);
 
-        StringBuilder meta = new StringBuilder();
-        meta.append("啟動前 ").append(item.getDelaySeconds()).append(" 秒");
+        String waitText = context.getString(R.string.wait_before_launch_seconds, item.getDelaySeconds());
+        StringBuilder meta = new StringBuilder(waitText);
         if (LaunchItem.TYPE_APP.equals(item.getType())) {
             if (item.isRecreateTask()) {
-                meta.append(" • 重建任務");
+                meta.append(" · ").append(context.getString(R.string.item_badge_recreate_task));
             }
         } else {
-            meta.append(" • ").append(item.getDisplaySubtitle());
+            meta.append(" · ").append(item.getDisplaySubtitle());
+        }
+        if (!enabled) {
+            meta.append(" · ").append(context.getString(R.string.item_badge_disabled));
         }
         holder.tvMetaLine.setText(meta.toString());
 
         bindItemIcon(holder.ivAppIcon, item);
+
+        // Visually soften disabled items while preserving clear readability & edit/drag affordances
+        float contentAlpha = enabled ? 1.0f : DISABLED_CONTENT_ALPHA;
+        holder.ivAppIcon.setAlpha(contentAlpha);
+        holder.tvAppName.setAlpha(contentAlpha);
+        holder.tvMetaLine.setAlpha(enabled ? 1.0f : 0.78f);
 
         holder.ivDragHandle.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -79,10 +94,14 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
             }
         });
 
-        holder.itemView.setOnClickListener(v -> {
+        holder.switchItemEnabled.setOnCheckedChangeListener(null);
+        holder.switchItemEnabled.setChecked(enabled);
+        holder.switchItemEnabled.setContentDescription(
+                context.getString(R.string.cd_toggle_item_enabled, item.getDisplayTitle()));
+        holder.switchItemEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
             int pos = holder.getBindingAdapterPosition();
             if (pos != RecyclerView.NO_POSITION) {
-                listener.onEditItem(pos);
+                listener.onToggleItemEnabled(pos, isChecked);
             }
         });
     }
@@ -146,6 +165,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
         final TextView tvAppName;
         final TextView tvMetaLine;
         final MaterialButton btnEdit;
+        final MaterialSwitch switchItemEnabled;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -154,6 +174,7 @@ public class LaunchQueueAdapter extends RecyclerView.Adapter<LaunchQueueAdapter.
             tvAppName = itemView.findViewById(R.id.tvAppName);
             tvMetaLine = itemView.findViewById(R.id.tvMetaLine);
             btnEdit = itemView.findViewById(R.id.btnEdit);
+            switchItemEnabled = itemView.findViewById(R.id.switchItemEnabled);
         }
     }
 }

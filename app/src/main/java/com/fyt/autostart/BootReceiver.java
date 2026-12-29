@@ -44,19 +44,21 @@ public class BootReceiver extends BroadcastReceiver {
         }
 
         try {
-            if (!PrefsManager.isAutoStartEnabled(context)) {
-                Log.i(TAG, "Auto-start is disabled in preferences.");
-                return;
-            }
-
+            boolean autoStart = PrefsManager.isAutoStartEnabled(context);
             List<LaunchItem> queue = PrefsManager.getLaunchQueue(context);
-            if (queue.isEmpty()) {
-                Log.i(TAG, "Launch queue is empty; skipping service start.");
+            boolean hasEnabledQueueItems = autoStart && LaunchItem.hasAnyEnabledItem(queue);
+            boolean needsGuards = PrefsManager.isWifiGuardEnabled(context)
+                    || PrefsManager.isBluetoothAutoReconnectEnabled(context);
+
+            if (!hasEnabledQueueItems && !needsGuards) {
+                Log.i(TAG, "No enabled launch items and no active Wi-Fi/BT guard; skipping service start.");
                 return;
             }
 
             Intent serviceIntent = new Intent(context, SequentialLaunchService.class);
-            serviceIntent.setAction(SequentialLaunchService.ACTION_START_SEQUENCE);
+            serviceIntent.setAction(hasEnabledQueueItems
+                    ? SequentialLaunchService.ACTION_START_SEQUENCE
+                    : SequentialLaunchService.ACTION_START_GUARDS_ONLY);
             serviceIntent.putExtra(SequentialLaunchService.EXTRA_TRIGGER_SOURCE, source);
             ContextCompat.startForegroundService(context, serviceIntent);
         } catch (IllegalStateException e) {

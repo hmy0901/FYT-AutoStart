@@ -31,6 +31,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -40,8 +41,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-
-import rikka.shizuku.Shizuku;
 
 public class SettingsFragment extends Fragment {
 
@@ -61,20 +60,15 @@ public class SettingsFragment extends Fragment {
     private TextView tvUpdateChannelStatus;
     private TextView tvUpdateCheckFeedback;
     private MaterialButton btnCheckUpdateNow;
+    private MaterialButton btnOtaSecondaryAction;
     private TextView tvAboutDetails;
+
+    private File pendingVerifiedApkFile;
 
     private ActivityResultLauncher<String[]> locationPermLauncher;
     private ActivityResultLauncher<String> exportBackupLauncher;
     private ActivityResultLauncher<String[]> importBackupLauncher;
     private ActivityResultLauncher<String> exportDiagLauncher;
-    private RecentsAccessibilityGateway.Subscription a11yHealthSubscription;
-
-    private final Shizuku.OnRequestPermissionResultListener shizukuPermListener =
-            (requestCode, grantResult) -> {
-                if (isAdded()) {
-                    rebuildPermissionsCenter();
-                }
-            };
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -101,20 +95,6 @@ public class SettingsFragment extends Fragment {
                 uri -> {
                     if (uri != null) writeDiagnosticsToUri(uri);
                 });
-
-        try {
-            Shizuku.addRequestPermissionResultListener(shizukuPermListener);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    @Override
-    public void onDestroy() {
-        try {
-            Shizuku.removeRequestPermissionResultListener(shizukuPermListener);
-        } catch (Throwable ignored) {
-        }
-        super.onDestroy();
     }
 
     @Nullable
@@ -144,13 +124,14 @@ public class SettingsFragment extends Fragment {
         tvUpdateChannelStatus = view.findViewById(R.id.tvUpdateChannelStatus);
         tvUpdateCheckFeedback = view.findViewById(R.id.tvUpdateCheckFeedback);
         btnCheckUpdateNow = view.findViewById(R.id.btnCheckUpdateNow);
+        btnOtaSecondaryAction = view.findViewById(R.id.btnOtaSecondaryAction);
         tvAboutDetails = view.findViewById(R.id.tvAboutDetails);
 
         tvCurrentVersion.setText("v" + BuildConfig.VERSION_NAME);
         tvAboutDetails.setText("版本：v" + BuildConfig.VERSION_NAME
                 + "（versionCode " + BuildConfig.VERSION_CODE + "）\n"
                 + "套件：" + view.getContext().getPackageName() + "\n"
-                + "目標平台：Android 10 (API 29) 車機優先，相容 Android 8.0–17 裝置");
+                + "目標平台：Android 10 (API 29) 車機優先，免 Root／免 ADB");
 
         applyResponsiveLayout(getResources().getConfiguration());
         setupListeners(view);
@@ -159,40 +140,14 @@ public class SettingsFragment extends Fragment {
     @Override
     public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
         super.onViewStateRestored(savedInstanceState);
-        // Bind persisted prefs AFTER Android restores saved View state so restored Chip/Switch
-        // states from a previous Activity instance can never overwrite updated theme/prefs.
         reloadFromPrefs();
-    }
-
-    @Override
-    public void onStart() {
-        super.onStart();
-        Context ctx = getContext();
-        if (ctx != null) {
-            RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
-            if (gw != null) {
-                a11yHealthSubscription = gw.observe(health -> {
-                    if (getActivity() != null && isAdded()) {
-                        getActivity().runOnUiThread(this::rebuildPermissionsCenter);
-                    }
-                });
-            }
-        }
-    }
-
-    @Override
-    public void onStop() {
-        if (a11yHealthSubscription != null) {
-            a11yHealthSubscription.unsubscribe();
-            a11yHealthSubscription = null;
-        }
-        super.onStop();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         rebuildPermissionsCenter();
+        refreshPendingInstallerButton();
     }
 
     public void applyResponsiveLayout(Configuration config) {
@@ -272,7 +227,14 @@ public class SettingsFragment extends Fragment {
         switchAutoDownloadInstall.setOnCheckedChangeListener((b, c) -> PrefsManager.setAutoDownloadInstallEnabled(ctx, c));
         switchIncludeBeta.setOnCheckedChangeListener((b, c) -> {
             PrefsManager.setIncludeBetaUpdatesEnabled(ctx, c);
+            // Invalidate any stale in-flight check & clear stale feedback when channel changes
+            GitHubUpdateManager.invalidatePendingChecks();
             updateChannelStatusLabel(c);
+            btnCheckUpdateNow.setEnabled(true);
+            btnCheckUpdateNow.setText("立即檢查更新");
+            tvUpdateCheckFeedback.setText(c
+                    ? "已切換至「正式版 + Beta 測試版」頻道，請點下方「立即檢查更新」重新查詢。"
+                    : "已切換至「僅正式版」頻道（關閉 Beta 不會強制降級），請點下方「立即檢查更新」。");
         });
 
         rebuildPermissionsCenter();
@@ -281,7 +243,7 @@ public class SettingsFragment extends Fragment {
     private void updateChannelStatusLabel(boolean includeBeta) {
         if (tvUpdateChannelStatus == null) return;
         if (includeBeta) {
-            tvUpdateChannelStatus.setText("目前頻道：正式版 + Beta 測試版（優先安裝較新版本）");
+            tvUpdateChannelStatus.setText("目前頻道：正式版 + Beta 測試版（優先安裝較新合法版本，排除診斷版）");
         } else {
             tvUpdateChannelStatus.setText("目前頻道：僅正式版（關閉 Beta 不會強制降級）");
         }
@@ -298,6 +260,10 @@ public class SettingsFragment extends Fragment {
 
         btnCheckUpdateNow.setOnClickListener(v -> checkUpdatesManually());
 
+        if (btnOtaSecondaryAction != null) {
+            btnOtaSecondaryAction.setOnClickListener(v -> handleOtaSecondaryAction());
+        }
+
         view.findViewById(R.id.btnExportDiagnostics).setOnClickListener(v -> {
             String dateStr = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date());
             exportDiagLauncher.launch("FYT-AutoStart-Diagnostics-" + dateStr + ".txt");
@@ -308,24 +274,10 @@ public class SettingsFragment extends Fragment {
             btnRefreshPerms.setOnClickListener(v -> {
                 Context ctx = getContext();
                 if (ctx == null) return;
-                FytDiagnosticManager.refreshAccessibilityLifecycleSnapshot(ctx);
                 rebuildPermissionsCenter();
-                RecentsAccessibilityGateway gw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
-                if (gw != null) {
-                    RecentsAccessibilityGateway.AccessibilityHealth h = gw.snapshot();
-                    Toast.makeText(ctx,
-                            "已重新檢查：無障礙授權=" + h.getAuthorizationLabel()
-                                    + "｜服務連線=" + h.getConnectionLabel(),
-                            Toast.LENGTH_SHORT).show();
-                }
+                Toast.makeText(ctx, "已重新檢查系統權限狀態", Toast.LENGTH_SHORT).show();
             });
         }
-
-        view.findViewById(R.id.btnOpenFytDiagnosticsFromSettings).setOnClickListener(v -> {
-            if (getActivity() instanceof MainActivity) {
-                ((MainActivity) getActivity()).openFytDiagnosticsSheet();
-            }
-        });
 
         view.findViewById(R.id.btnOpenGithub).setOnClickListener(v -> {
             try {
@@ -348,7 +300,7 @@ public class SettingsFragment extends Fragment {
         boolean overlayOk = Settings.canDrawOverlays(ctx);
         addPermissionRow(
                 "懸浮窗權限（必要）",
-                overlayOk ? "已授權・允許背景啟動目標 App" : "未授權・Android 10 背景拉起 App 必備",
+                overlayOk ? "已授權 · 允許背景啟動目標 App" : "未授權 · Android 10 背景拉起 App 必備",
                 overlayOk ? R.drawable.ic_check_circle : R.drawable.ic_warning,
                 overlayOk ? R.color.status_success : R.color.status_warning,
                 overlayOk ? "檢視" : "授權",
@@ -360,7 +312,7 @@ public class SettingsFragment extends Fragment {
         boolean batteryOk = pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
         addPermissionRow(
                 "忽略電池最佳化（建議）",
-                batteryOk ? "已授權・降低保活服務遭系統誤殺風險" : "未授權・建議加入防殺白名單",
+                batteryOk ? "已授權 · 降低保活服務遭系統誤殺風險" : "未授權 · 建議加入防殺白名單",
                 batteryOk ? R.drawable.ic_check_circle : R.drawable.ic_warning,
                 batteryOk ? R.color.status_success : R.color.status_warning,
                 batteryOk ? "檢視" : "授權",
@@ -379,7 +331,7 @@ public class SettingsFragment extends Fragment {
                 == PackageManager.PERMISSION_GRANTED;
         addPermissionRow(
                 "精確定位權限（Wi-Fi 守護選用）",
-                locOk ? "已授權・可讀取與切換 Android 10 Wi-Fi SSID" : "未授權・僅使用 Wi-Fi 守護時需要",
+                locOk ? "已授權 · 可讀取 Android 10 Wi-Fi 掃描與 SSID 狀態" : "未授權 · 僅使用 Wi-Fi 守護時需要",
                 locOk ? R.drawable.ic_check_circle : R.drawable.ic_warning,
                 locOk ? R.color.status_success : R.color.md_on_surface_variant,
                 locOk ? "已開啟" : "授權",
@@ -390,133 +342,39 @@ public class SettingsFragment extends Fragment {
                 || ctx.getPackageManager().canRequestPackageInstalls();
         addPermissionRow(
                 "安裝未知應用程式（OTA 更新選用）",
-                unknownOk ? "已授權・下載驗證通過後可喚起系統安裝" : "未授權・使用線上 OTA 更新時需要",
+                unknownOk ? "已授權 · 下載驗證通過後可喚起系統安裝" : "未授權 · 使用線上 OTA 更新時需要",
                 unknownOk ? R.drawable.ic_check_circle : R.drawable.ic_warning,
                 unknownOk ? R.color.status_success : R.color.md_on_surface_variant,
                 "設定",
-                () -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        openSafeIntent(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + ctx.getPackageName())), "無法開啟未知來源安裝設定");
-                    } else {
-                        Toast.makeText(ctx, "此 Android 版本無需額外授權", Toast.LENGTH_SHORT).show();
-                    }
-                });
+                this::openUnknownSourcesSettings);
 
         // 5. Usage Access (Optional Foreground Verification)
         boolean usageOk = AppLaunchReliabilityHelper.hasUsageStatsPermission(ctx);
         addPermissionRow(
                 "使用情況存取權限（選用）",
-                usageOk ? "已授權・可驗證 App 是否成功進入前景並判定自動重試"
-                        : "未授權（選用）・未授權時不影響啟動，僅不進行前景驗證",
+                usageOk ? "已授權 · 可驗證 App 是否成功進入前景並判定自動重試"
+                        : "未授權（選用）· 未授權時不影響啟動，僅不進行前景驗證",
                 usageOk ? R.drawable.ic_check_circle : R.drawable.ic_diagnostics,
                 usageOk ? R.color.status_success : R.color.md_on_surface_variant,
                 "設定",
                 () -> openSafeIntent(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
                         "無法開啟使用情況存取設定"));
 
-        // 6. Recents Cleanup Accessibility (Dedicated & Isolated — strictly separates Authorization vs Connection)
-        RecentsAccessibilityGateway recentsGw = AndroidRecentsAccessibilityGateway.getGateway(ctx);
-        RecentsAccessibilityGateway.AccessibilityHealth recentsHealth =
-                recentsGw != null ? recentsGw.snapshot() : null;
-        String recentsStatus;
-        int recentsIcon;
-        int recentsTint;
-        if (recentsHealth != null) {
-            String timeNote = recentsHealth.lastStateChangeWallMs > 0L
-                    ? new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(recentsHealth.lastStateChangeWallMs))
-                    : "尚未連線";
-            String readinessNote;
-            if (recentsHealth.hasContradictionOrUnknown()) {
-                readinessNote = "狀態未確認（已安全暫停逐卡操作）";
-                recentsIcon = R.drawable.ic_warning;
-                recentsTint = R.color.status_warning;
-            } else if (recentsHealth.isAuthorizedAndConnected()) {
-                readinessNote = "可執行停妥手動逐卡測試（更新 " + timeNote + "）";
-                recentsIcon = R.drawable.ic_check_circle;
-                recentsTint = R.color.status_success;
-            } else if (recentsHealth.authorization == RecentsAccessibilityGateway.AuthorizationState.GRANTED) {
-                readinessNote = "已授權但未連線，將略過清理不影響啟動（更新 " + timeNote + "）";
-                recentsIcon = R.drawable.ic_warning;
-                recentsTint = R.color.status_warning;
-            } else {
-                readinessNote = "未開啟（選用）・不影響 Gemini 語音或基礎啟動";
-                recentsIcon = R.drawable.ic_cleaning;
-                recentsTint = R.color.md_on_surface_variant;
-            }
-            recentsStatus = "無障礙授權：" + recentsHealth.getAuthorizationLabel()
-                    + "｜服務連線：" + recentsHealth.getConnectionLabel()
-                    + "\n" + readinessNote;
-        } else {
-            recentsStatus = "無障礙授權：未知｜服務連線：未知\n請點「重新檢查狀態」確認";
-            recentsIcon = R.drawable.ic_warning;
-            recentsTint = R.color.status_warning;
-        }
-        addPermissionRow(
-                "獨立最近任務清理無障礙（選用）",
-                recentsStatus,
-                recentsIcon,
-                recentsTint,
-                "設定",
-                () -> openSafeIntent(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                        "無法開啟無障礙設定"));
-
-        // 7. Gemini Voice Assist Accessibility (Untouched Minimalist Service)
-        boolean assistOk = AssistTriggerAccessibilityService.isServiceEnabled(ctx);
+        // 6. Gemini Voice Assist Accessibility (Minimalist Service — zero window content retrieval)
+        boolean assistConnected = AssistTriggerAccessibilityService.isServiceConnected();
+        boolean assistAuthorized = AssistTriggerAccessibilityService.isAuthorizationEnabledInSettings(ctx);
+        int assistIcon = assistConnected ? R.drawable.ic_check_circle
+                : (assistAuthorized ? R.drawable.ic_warning : R.drawable.ic_mic);
+        int assistTint = assistConnected ? R.color.status_success
+                : (assistAuthorized ? R.color.status_warning : R.color.md_on_surface_variant);
         addPermissionRow(
                 "Gemini 語音浮層無障礙（選用）",
-                assistOk ? "已開啟・不讀取螢幕內容，專供方控喚起語音浮層"
-                        : "未開啟（選用）・零螢幕讀取權限，不影響清理服務",
-                assistOk ? R.drawable.ic_check_circle : R.drawable.ic_mic,
-                assistOk ? R.color.status_success : R.color.md_on_surface_variant,
+                AssistTriggerAccessibilityService.getHonestStatusSummary(ctx),
+                assistIcon,
+                assistTint,
                 "設定",
                 () -> openSafeIntent(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                         "無法開啟無障礙設定"));
-
-        // 8. Shizuku Optional Shell Backend
-        boolean shizukuInstalled = ShizukuCleanupBackend.isShizukuInstalled(ctx);
-        boolean shizukuAlive = ShizukuCleanupBackend.isBinderAlive();
-        boolean shizukuGranted = ShizukuCleanupBackend.isPermissionGranted();
-        String shizukuStatus;
-        int shizukuColor;
-        String shizukuBtn;
-        if (!shizukuInstalled) {
-            shizukuStatus = "未安裝（選用・車機免裝；手機進階清理可選）";
-            shizukuColor = R.color.md_on_surface_variant;
-            shizukuBtn = "說明";
-        } else if (!shizukuAlive) {
-            shizukuStatus = "已安裝但服務未啟動（Android 10 重開機後需重新啟動）";
-            shizukuColor = R.color.status_warning;
-            shizukuBtn = "說明";
-        } else if (!shizukuGranted) {
-            shizukuStatus = "服務運行中・尚未授予本 App 權限";
-            shizukuColor = R.color.status_warning;
-            shizukuBtn = "授權";
-        } else {
-            shizukuStatus = "已授權且連線中・可用於背景回收與程序驗證";
-            shizukuColor = R.color.status_success;
-            shizukuBtn = "已就緒";
-        }
-        addPermissionRow(
-                "Shizuku 進階清理（選用）",
-                shizukuStatus,
-                shizukuGranted ? R.drawable.ic_check_circle : R.drawable.ic_tune,
-                shizukuColor,
-                shizukuBtn,
-                () -> {
-                    if (shizukuAlive && !shizukuGranted) {
-                        ShizukuCleanupBackend.requestPermission();
-                    } else {
-                        new MaterialAlertDialogBuilder(ctx)
-                                .setTitle("Shizuku 選用進階說明")
-                                .setMessage("Shizuku 為完全選用的第三方開源工具：\n"
-                                        + "• 手機（Android 11–17）：可透過系統無線偵錯啟動 Shizuku，授權後可執行背景回收並以 pidof 驗證程序狀態。\n"
-                                        + "• 車機（Android 10）：不強制安裝；若透過 ADB 啟動，車機重開機後會失效。\n"
-                                        + "• 不安裝或不授權 Shizuku 完全不影響其他功能。")
-                                .setPositiveButton("了解", null)
-                                .show();
-                    }
-                });
     }
 
     private void addPermissionRow(String title, String statusText, int iconRes, int tintColorRes,
@@ -537,6 +395,17 @@ public class SettingsFragment extends Fragment {
         btnAction.setOnClickListener(v -> action.run());
 
         permissionsListContainer.addView(row);
+    }
+
+    private void openUnknownSourcesSettings() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            openSafeIntent(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + ctx.getPackageName())), "無法開啟未知來源安裝設定");
+        } else {
+            Toast.makeText(ctx, "此 Android 版本無需額外授權", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openSafeIntent(Intent intent, String errorMsg) {
@@ -600,11 +469,13 @@ public class SettingsFragment extends Fragment {
                 } else {
                     reloadFromPrefs();
                 }
+                String legacyNote = result.ignoredLegacyCleanupFields
+                        ? "\n\n（此備份含舊版後台清理欄位，正式版已安全略過，其餘設定已完整還原）"
+                        : "";
                 new MaterialAlertDialogBuilder(ctx)
                         .setTitle("設定檔匯入成功")
                         .setMessage("已原子套用設定：\n• 啟動序列項目：" + result.queueCount
-                                + " 筆\n• Wi-Fi SSID 清單：" + result.wifiCount
-                                + " 組\n\n（為維護安全，Shizuku 強制停止偏好已重設為關閉，需於本機重新確認）")
+                                + " 筆\n• Wi-Fi SSID 清單：" + result.wifiCount + " 組" + legacyNote)
                         .setPositiveButton("確定", null)
                         .show();
             } else {
@@ -630,7 +501,7 @@ public class SettingsFragment extends Fragment {
                     os.flush();
                 }
             }
-            Toast.makeText(ctx, "診斷報告匯出成功（不含敏感資料）", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, "診斷報告匯出成功（不含密碼與敏感資料）", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(ctx, "匯出診斷報告失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -643,9 +514,16 @@ public class SettingsFragment extends Fragment {
     private void checkUpdatesManually() {
         Context ctx = getContext();
         if (ctx == null) return;
+        if (GitHubUpdateManager.isDownloadInProgress()) {
+            Toast.makeText(ctx, "更新檔正在下載或驗證中，請稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
         btnCheckUpdateNow.setEnabled(false);
         btnCheckUpdateNow.setText("正在檢查 GitHub 更新...");
         tvUpdateCheckFeedback.setText("連線 GitHub Releases 檢查中...");
+        if (btnOtaSecondaryAction != null) {
+            btnOtaSecondaryAction.setVisibility(View.GONE);
+        }
 
         boolean includeBeta = PrefsManager.isIncludeBetaUpdatesEnabled(ctx);
         GitHubUpdateManager.checkForUpdates(ctx, includeBeta, new GitHubUpdateManager.UpdateCheckCallback() {
@@ -657,15 +535,14 @@ public class SettingsFragment extends Fragment {
                 String badge = release.isPrerelease ? " [Beta 測試版]" : " [正式版]";
                 tvUpdateCheckFeedback.setText("發現新版本：" + release.tagName + badge);
                 if (PrefsManager.isAutoDownloadInstallEnabled(ctx)) {
-                    GitHubUpdateManager.downloadAndInstall(ctx, release);
+                    startControlledDownload(release);
                 } else {
                     new MaterialAlertDialogBuilder(ctx)
                             .setTitle("發現新版本 " + release.tagName + badge)
                             .setMessage(release.releaseNotes.isEmpty()
-                                    ? "是否立即下載並驗證後安裝更新？"
+                                    ? "是否立即下載並驗證簽章後安裝更新？"
                                     : release.releaseNotes)
-                            .setPositiveButton("立即下載安裝", (d, w) ->
-                                    GitHubUpdateManager.downloadAndInstall(ctx, release))
+                            .setPositiveButton("立即下載安裝", (d, w) -> startControlledDownload(release))
                             .setNegativeButton("稍後再說", null)
                             .show();
                 }
@@ -676,7 +553,9 @@ public class SettingsFragment extends Fragment {
                 if (!isAdded()) return;
                 btnCheckUpdateNow.setEnabled(true);
                 btnCheckUpdateNow.setText("立即檢查更新");
-                tvUpdateCheckFeedback.setText("目前已是最新版本（v" + currentVersion + "，關閉 Beta 不會強制降級）。");
+                tvUpdateCheckFeedback.setText(includeBeta
+                        ? "目前已是最新正式／Beta 版本（v" + currentVersion + "；診斷專用版不會自動推播）。"
+                        : "目前已是最新正式版本（v" + currentVersion + "，關閉 Beta 不會強制降級）。");
             }
 
             @Override
@@ -687,6 +566,105 @@ public class SettingsFragment extends Fragment {
                 tvUpdateCheckFeedback.setText(message);
             }
         });
+    }
+
+    private void startControlledDownload(GitHubUpdateManager.ReleaseInfo release) {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        pendingVerifiedApkFile = null;
+        if (btnOtaSecondaryAction != null) {
+            btnOtaSecondaryAction.setVisibility(View.GONE);
+        }
+        btnCheckUpdateNow.setEnabled(false);
+        btnCheckUpdateNow.setText("下載更新中...");
+
+        GitHubUpdateManager.downloadAndInstall(ctx, release, new GitHubUpdateManager.DownloadProgressCallback() {
+            @Override
+            public void onDownloadStarted(String fileName) {
+                if (!isAdded()) return;
+                tvUpdateCheckFeedback.setText("正在透過 HTTPS 下載：" + fileName);
+            }
+
+            @Override
+            public void onDownloadProgress(long bytesRead, long totalBytes) {
+                if (!isAdded()) return;
+                if (totalBytes > 0) {
+                    int pct = (int) Math.min(100, (bytesRead * 100L) / totalBytes);
+                    tvUpdateCheckFeedback.setText(String.format(Locale.US,
+                            "下載中：%d%% (%.1f / %.1f MB)",
+                            pct, bytesRead / 1_048_576.0, totalBytes / 1_048_576.0));
+                } else {
+                    tvUpdateCheckFeedback.setText(String.format(Locale.US,
+                            "下載中：%.1f MB", bytesRead / 1_048_576.0));
+                }
+            }
+
+            @Override
+            public void onVerifying(String fileName) {
+                if (!isAdded()) return;
+                btnCheckUpdateNow.setText("驗證簽章中...");
+                tvUpdateCheckFeedback.setText("正在驗證 SHA-256、版本號與原簽章憑證：" + fileName);
+            }
+
+            @Override
+            public void onInstallLaunched(File apkFile) {
+                if (!isAdded()) return;
+                pendingVerifiedApkFile = apkFile;
+                btnCheckUpdateNow.setEnabled(true);
+                btnCheckUpdateNow.setText("立即檢查更新");
+                tvUpdateCheckFeedback.setText("驗證通過，已喚起系統安裝程式（若未看到畫面可再點下方按鈕重試）。");
+                refreshPendingInstallerButton();
+            }
+
+            @Override
+            public void onInstallPermissionRequired(File verifiedApkFile) {
+                if (!isAdded()) return;
+                pendingVerifiedApkFile = verifiedApkFile;
+                btnCheckUpdateNow.setEnabled(true);
+                btnCheckUpdateNow.setText("立即檢查更新");
+                tvUpdateCheckFeedback.setText("更新檔已下載並通過簽章驗證，請先授權「安裝未知應用程式」權限後再繼續安裝。");
+                refreshPendingInstallerButton();
+            }
+
+            @Override
+            public void onFailed(String reason) {
+                if (!isAdded()) return;
+                btnCheckUpdateNow.setEnabled(true);
+                btnCheckUpdateNow.setText("重試檢查更新");
+                tvUpdateCheckFeedback.setText(reason);
+            }
+        });
+    }
+
+    private void refreshPendingInstallerButton() {
+        Context ctx = getContext();
+        if (ctx == null || btnOtaSecondaryAction == null) return;
+        if (pendingVerifiedApkFile == null || !pendingVerifiedApkFile.isFile()) {
+            btnOtaSecondaryAction.setVisibility(View.GONE);
+            return;
+        }
+        boolean canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || ctx.getPackageManager().canRequestPackageInstalls();
+        btnOtaSecondaryAction.setVisibility(View.VISIBLE);
+        btnOtaSecondaryAction.setText(canInstall
+                ? "安裝已驗證的更新檔"
+                : "前往授權「安裝未知應用程式」");
+    }
+
+    private void handleOtaSecondaryAction() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        boolean canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || ctx.getPackageManager().canRequestPackageInstalls();
+        if (!canInstall) {
+            openUnknownSourcesSettings();
+            return;
+        }
+        if (pendingVerifiedApkFile != null && pendingVerifiedApkFile.isFile()) {
+            if (!GitHubUpdateManager.launchSystemInstaller(ctx, pendingVerifiedApkFile)) {
+                Toast.makeText(ctx, "無法喚起系統安裝程式", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     // endregion

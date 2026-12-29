@@ -1,55 +1,50 @@
-# FYT-AutoStart v1.3.0-beta.3 實體車機對照驗收表（FYT L6315 / SPRD `ums512_1h10` Android 10）
+# FYT-AutoStart v1.3.0 正式版實體車機驗收清單（FYT L6315 / SPRD `ums512_1h10` Android 10）
 
-> **誠實狀態聲明（正式 `v1.3.0-beta.3` 發布門檻尚未達成）**：
-> 1. 已累積兩輪第一手實車基準診斷（`fytdiag-1798440212263` 14:44 與 `fytdiag-1798457317253` 19:32），確認原廠全部清除會導致 `com.fyt.autostart` 自身 PID 改變、且 `native_bg`（18 筆未驗證）無法移除卡片或翻轉 `FLAG_STOPPED`；並於 19:32 首次成功唯讀觀測 `com.android.launcher3:id/overview_panel` 9 節點結構。
-> 2. 本階段（Phase 3）交付原簽章診斷候選 Prerelease **`v1.3.0-beta.2.diag.3`（`versionCode = 11`）**，將 Launcher3 逐卡 dismiss 推進為受安全閘門管控之停妥手動試驗後端並建立可替換無障礙生命週期介面；**實體車機逐卡實測（單卡／雙卡）、無障礙穩定性紀錄與 Morphe 相簿四組對照目前全數為 `NOT_TESTED`（不代填、不以模擬器充當實車）**。
-> 3. **安全警示**：請於車輛完全停妥、拉起手煞車、無倒車影像時進行所有試驗；切勿再為驗證而按原廠「全部清除」；任一關鍵服務異常立即停用並回報。
-
----
-
-## 1. 已證實之實體車機基準（前兩輪實車紀錄，勿混用兩回合數字）
-
-| 項目 | 第一輪 `fytdiag-1798440212263`（14:44） | 第二輪 `fytdiag-1798457317253`（19:32） |
-|---|---|---|
-| 測試 App 版本 | `1.3.0-beta.2.diag.1` (code 9) | `1.3.0-beta.2.diag.2` (code 10) |
-| ROM / API / Patch | `SPRD/ums512_1h10_Natv/ums512_1h10:10/QP1A.190711.020/47109:user/release-keys` (API 29, `2020-02-05`) | 同左 |
-| 組別 A：原廠全部清除自身 PID | `7438 → 8983`（重啟觀察） | `17736 → 18406`（重啟觀察；PID 不足以單獨斷言自身 force-stop） |
-| 組別 A：`FLAG_STOPPED` 轉變 | `com.metrolist.music` `false→true`；`tw.com.ainvest.outpack` `false→true`（2/2） | `com.metrolist.music` `false→false`；`tw.com.ainvest.outpack` `false→true`（1/2；證明原廠全清不保證所有程序皆翻轉 stopped 旗標） |
-| 組別 A：目視最近任務與重開 | 卡片全部消失；重開冷啟動 | 卡片全部消失；重開冷啟動（`USER_OBSERVED`，不併入自動確認數） |
-| 組別 B：`native_bg` 實測 | 22 候選 / 209 排除 / 22 未驗證 / 208ms；卡片未消；`FLAG_STOPPED` 均 `false→false` | **18 候選 / 212 排除 / 18 未驗證 / 139ms**；卡片未消；`FLAG_STOPPED` 均 `false→false`（`items` 截斷顯示前 60 項） |
-| 唯讀 Recents 結構掃描 | 未執行 | **成功（`status=OK`, `nodeCount=9`, `com.android.launcher3:id/overview_panel`）**：觀測兩張卡片具 `CUSTOM_DISMISS_ACTION`（其中 1 張為自身）、`task_split_screen`、`clear_all_item_view`/`clear_all_button` 與背景 `type=3 com.syu.fourcamera2` 視窗 |
+> **誠實狀態聲明**：
+> 1. 本機 Debian 開發環境未連接實體 **FYT L6315（SPRD `ums512_1h10` / Android 10）** 車機，因此下表所有實體車機驗收項目皆誠實標示為 **`NOT_TESTED`**，**絕不以單元測試（FakeClock）或 API 29 AOSP 模擬器充當實車證明**。
+> 2. **Morphe 相簿（`app.morphe.android.apps.photos`）現況說明**：使用者先前已在實車確認「單獨開啟相簿項目的重建任務（`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`）」即可可靠重開；本正式版完整保留該功能並解除對後台清理與任何特殊授權之依賴。惟多樣本長期冷開機／ACC 成功率對照尚無完整統計，本版**不宣稱已達 100% 長期修復率**。
+> 3. **背景清理與實驗診斷已從 `v1.3.0` 正式版完整移除**：原 Phase 1–3 研究資料與實車紀錄保留於歷史分支 `dev/v1.3.0-beta.3` 及未來研究起點 `dev/v1.4.0-beta.1`，供日後 `v1.4.0` Root／免 Root 雙線研究接續。
+> 4. **安全操作提醒**：請務必於**車輛完全停妥、拉起手煞車且無倒車影像**時進行所有測試，切勿於行駛中操作。
 
 ---
 
-## 2. Phase 3（`v1.3.0-beta.2.diag.3`，`versionCode = 11`）實體車機驗收表（初始皆 `NOT_TESTED`）
+## 1. 使用者最短實車驗收步驟（停妥車輛，約 3–5 分鐘）
 
-| 編號 / 項目 | 必須記錄項目 | 實車結果（由使用者實測後填寫） | 狀態 |
-|---|---|---|---|
-| **V3-01 單卡試驗（第 1 輪，1 張無害 App 如計算機）** | 目標包名、actionId 與類別、前後卡片數、`FLAG_STOPPED` 前→後、`ownPid` 前→後、是否僅清除該指定卡片 | 目標：<br>RECENTS 確認 / 目視：<br>FLAG_STOPPED：<br>ownPid： | `NOT_TESTED` |
-| **V3-02 雙卡試驗（第 2 輪，確認第 1 輪安全後）** | 2 個無害 App 逐卡結果、是否誤觸其他卡片／全部清除／分割畫面 | 目標 1 / 2：<br>結果摘要： | `NOT_TESTED` |
-| **V3-03 自身與車機關鍵服務安全** | AutoStart 存活、Home（`ginlemon.flowerfree` / `launcher3`）、CAN Bus、倒車影像（`com.syu.fourcamera2` / `com.fvsm.camera`）、ADAS、方控、電話、音訊、藍牙、Wi-Fi、導航、Gemini、日夜切換（`com.fyt.darkmode`） | 異常項目（無／詳述）： | `NOT_TESTED` |
-| **V3-04 無障礙授權與連線獨立觀測（第 2 輪）** | 起始／數分鐘後／切 App／休眠喚醒／重開 App 之 `authorization` 與 `connection` 分開紀錄；斷線時是否確實略過清理且啟動序列不卡死 | 各時點紀錄：<br>斷線行為： | `NOT_TESTED` |
-| **V3-05 行車安全閘門** | 未確認停妥不自動開 overview；冷開機／ACC 自動流程不搶前景；使用者取消／切走立即中止 | 結果： | `NOT_TESTED` |
-| **V3-06 程序重啟與檢查點恢復** | **不主動按全清測試**；若自然發生重啟，檢查首頁恢復卡片、手動點「略過清理，繼續剩餘」且不重放清理與媒體鍵 | 結果： | `NOT_TESTED` |
-| **V3-07 同簽章覆蓋與既有功能相容** | `diag.2` (code 10) → `diag.3` (code 11) 免解除安裝原地覆蓋保留設定、JSON v1/v2/v3 備份還原、深淺主題、Wi-Fi/藍牙/Gemini/OTA | 結果： | `NOT_TESTED` |
-
----
-
-## 3. Morphe 相簿（`app.morphe.android.apps.photos`）四組獨立對照（目標各組冷開機 ≥ 10 + ACC 喚醒 ≥ 10）
-
-> **原則**：以實車實際安裝套件 `app.morphe.android.apps.photos`（依 `LaunchItem` 實際設定，不硬編碼 Google 原版）進行對照；尚未完成前，**絕不宣稱相簿啟動問題已修復**。
-
-| 組別 | 設定條件 | 實際清理方式 | 冷開機（成功/失敗/未驗證） | ACC 喚醒（成功/失敗/未驗證） | 狀態 |
-|---|---|---|---|---|---|
-| **組別 1（基準對照）** | 清理 OFF / 重建任務 OFF / 自動重試 OFF | 無 | `___ / ___ / ___` | `___ / ___ / ___` | `NOT_TESTED` |
-| **組別 2（僅重建任務）** | 清理 OFF / Morphe 相簿重建任務 ON / 自動重試 OFF | 無 | `___ / ___ / ___` | `___ / ___ / ___` | `NOT_TESTED` |
-| **組別 3（加已批准清理）** | 經 V3-01/02/03 確認安全之清理 ON + 重建任務 ON / 自動重試 OFF | | `___ / ___ / ___` | `___ / ___ / ___` | `NOT_TESTED` |
-| **組別 4（加有限重試）** | 組別 3 + Usage Access 授權 + 自動重試 ON（最多 1 次） | | `___ / ___ / ___` | `___ / ___ / ___` | `NOT_TESTED` |
+1. **備份既有設定**：進入目前車機上的 `FYT AutoStart` →「設定」→「匯出備份」（儲存 `FYT-AutoStart-Backup-*.json`）。
+2. **原地覆蓋安裝正式版**：於車機直接下載 `FYT-AutoStart-v1.3.0.apk`（`versionCode = 12`，與 `v1.2.3` / `beta.2` / `diag.3` 同簽章），**免解除安裝直接覆蓋**。
+3. **驗證升級與清理完全移除**：開啟 App，確認既有啟動項目、秒數、Wi-Fi SSID 清單、藍牙裝置、OTA 與 Gemini 設定均完整保留；畫面完全不再出現任何後台清理或 FYT 實驗清理診斷卡片；啟動清單每列文字統一為「`啟動前等 X 秒`」，且「編輯」鈕右側具備獨立啟用開關。
+4. **確認 Morphe 相簿重建任務**：確認 `相簿`（`app.morphe.android.apps.photos`）僅勾選「重建任務」，執行手動啟動或開機序列，確認無需任何清理權限即可正常重開。
+5. **驗證單項停用開關**：關閉序列中間任一 App 或媒體控制項目的右側開關 → 觸發啟動測試 → 確認該項目**與其啟動前等待秒數**皆被完全略過 → 重新開啟開關確認可正常執行且不遺失原設定。
+6. **驗證 Wi-Fi 守護（極速模式／不干預／A→B／不搶回）**：
+   - 於「網路與語音」開啟 Wi-Fi 守護並選擇「極速（1 秒）」，確認清單為合法已儲存的 `A`（高優先）與 `B`（備援）。
+   - 連上 `A`（或任意非清單 Wi-Fi）時觀察數分鐘，確認**完全不切換、不掃描、不斷線**。
+   - 停用熱點 `A`，觀察是否於斷線後迅速嘗試 `B` 並連線成功（若車機 ROM 限制第三方切網，確認畫面誠實顯示系統受限且無異常彈窗）。
+   - 連上 `B` 後重新開啟 `A`，觀察數分鐘確認**維持 `B`、絕不搶回 `A`**。
+7. **必要時匯出一般診斷**：如需回報啟動順序或 Wi-Fi 事件時間，可點「查看啟動診斷」檢視去敏紀錄（SSID 預設遮蔽為 `SSID#A` / `SSID#B`，不含密碼與 MAC）並決定是否分享。
 
 ---
 
-## 4. 正式 `v1.3.0-beta.3` 發布 Gate（全部達成前僅維持診斷候選）
+## 2. 實體 FYT 車機完整驗收矩陣（初始皆 `NOT_TESTED`）
 
-- [ ] V3-01～V3-07 實體車機安全驗證通過（逐卡真實效果明確記錄、零誤殺、自身與車機服務安全、無障礙斷線不卡啟動序列、原簽章升級回歸通過）
-- [ ] 若實車證實逐卡僅達成任務移除（`RECENTS_ONLY`、`FLAG_STOPPED` 不變）或僅能安全用於停妥手動模式，須由使用者明確同意此降級範圍，絕不冒稱等效原廠全清
-- [ ] Morphe 相簿四組實車統計完成（或若使用者同意先行發布核心清理修正，於正式 `beta.3` Release Notes 明確標示相簿問題尚未證實修復）
+| 編號 | 實車項目 | 驗證方法與通過判定 | 實車結果（使用者填寫） | 狀態 |
+|---|---|---|---|---|
+| **V-01** | **同簽章原地覆蓋升級** | 備份後由 `diag.3`（或 `beta.2` / `v1.2.3`）免移除直接安裝 `v1.3.0` (code 12)；原啟動清單、秒數、重建任務、Wi-Fi、藍牙、OTA、Gemini 保留；無任何清理 UI 或服務 | 來源版本：<br>結果： | `NOT_TESTED` |
+| **V-02** | **Morphe 相簿重建任務** | 僅勾選相簿項目之「重建任務」，停用一切清理概念；冷開機與 ACC 喚醒實測正常重開（建議累積多次統計） | 冷開機：`__/__`<br>ACC：`__/__` | `NOT_TESTED` |
+| **V-03** | **單一項目開關與略過等待** | 停用中間一個 App 或媒體鍵項目；執行流程確認該項與其「啟動前等 X 秒」全數略過；開啟後恢復正常；同套件多項獨立互不影響 | 結果： | `NOT_TESTED` |
+| **V-04** | **Wi-Fi 已連線零干預** | 連上清單內 `A`（且 `B` 可見）及連上非清單第三 Wi-Fi，各觀察 ≥ 5 分鐘；確認主動掃描／重連／切換次數為 `0` | 結果： | `NOT_TESTED` |
+| **V-05** | **Wi-Fi 有連線但無 Internet** | 連上無網際網路之熱點／行車記錄器 Wi-Fi；確認維持連線絕不切換 | 結果： | `NOT_TESTED` |
+| **V-06** | **Wi-Fi 快速 Failover（A→B）** | 合法設定已儲存 `A`、`B`，關閉 `A` 熱點（建議每組 ≥ 10 次）；記錄 callback→request（ms）、取得 IP 時間（中位數 / p95）及 ROM 是否放行 `enableNetwork()` | 成功：`__/10`<br>median / p95：`__ / __`<br>ROM 狀態： | `NOT_TESTED` |
+| **V-07** | **連上 B 後不搶回 A** | 連上 `B` 後重新開啟高優先 `A`，觀察 ≥ 3 分鐘；應持續保持 `B` | 結果： | `NOT_TESTED` |
+| **V-08** | **無可用網路與退避** | `A`/`B` 皆關閉時驗證極速（1s）或自訂（1/2/3/5/10s）條件檢查、無高頻掃描耗電；隨後開啟 `B` 可正常嘗試 | 結果： | `NOT_TESTED` |
+| **V-09** | **使用者手動接管** | 手動切換至第三 Wi-Fi、手動關閉守護或手動關閉 Wi-Fi；App 立即停止嘗試且絕不偷開 Wi-Fi | 結果： | `NOT_TESTED` |
+| **V-10** | **冷開機 / ACC 休眠喚醒** | 停妥車輛測試冷開機與休眠喚醒：啟動序列依序執行、Wi-Fi 守護喚醒即讀現況且不互相阻塞（註：不保證跨所有 OEM 深睡持續執行） | 冷開機：<br>ACC： | `NOT_TESTED` |
+| **V-11** | **OTA 分流、下載與升級** | 設定頁切換 Stable / Beta 開關立即回饋正確頻道狀態與診斷摘要；真實可升級版本能完成應用內 HTTPS 下載、驗簽與啟動系統安裝（舊版若無法 OTA 請手動覆蓋） | 結果： | `NOT_TESTED` |
+| **V-12** | **車機基本功能零干擾** | 確認 CAN Bus、倒車影像、方控、相機、音訊、導航、Home、藍牙、Wi-Fi、日夜模式與 Gemini 語音均正常運作（若 Gemini 無障礙遭 OEM 撤銷則誠實記錄，不強行繞過） | 異常項目（無／詳述）： | `NOT_TESTED` |
+
+---
+
+## 3. 歷史實車清理研究基準索引（已保留供未來 `v1.4.0` 使用）
+
+原於 `v1.3.0-beta.2.diag.1` / `diag.2` 在實體 FYT L6315 所收集之兩輪診斷會話（`fytdiag-1798440212263` 與 `fytdiag-1798457317253`）及 Phase 1–3 研究報告已完整保留於：
+- 研究分支：`dev/v1.3.0-beta.3`（基準 commit `4ffc04f`）與未來起點分支 `dev/v1.4.0-beta.1`
+- 歷史研究報告：`reports/FYT-OEM-CLEANUP-RESEARCH.zh-TW.md`、`reports/CLEANUP-CAPABILITY.zh-TW.md`、`reports/ACCESSIBILITY-LIFECYCLE.zh-TW.md`、`reports/FYT-DIAGNOSTICS-GUIDE.zh-TW.md`

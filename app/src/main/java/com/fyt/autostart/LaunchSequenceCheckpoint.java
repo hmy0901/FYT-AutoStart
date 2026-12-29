@@ -15,11 +15,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pure-Java + synchronous-commit sequence checkpoint for safe recovery after legitimate process
- * termination/reopen without ever attempting to bypass Android force-stop semantics.
- *
- * <p>Strictly isolated from {@link FytCleanupDiagnosticSession}: opening diagnostics never creates
- * or resumes a launch sequence checkpoint.</p>
+ * Pure-Java + synchronous-commit sequence checkpoint for safe recovery after unexpected process
+ * termination/reopen without ever replaying non-idempotent media actions or removed cleanup phases.
  */
 public final class LaunchSequenceCheckpoint {
     private static final String PREFS_NAME = "fyt_auto_start_prefs";
@@ -28,15 +25,13 @@ public final class LaunchSequenceCheckpoint {
     public enum State {
         IDLE,
         PREPARED,
-        CLEANUP_IN_PROGRESS,
-        CLEANUP_VERIFIED,
-        CLEANUP_UNVERIFIED,
-        CLEANUP_ABORTED,
         WAITING,
         LAUNCH_ITEM,
         COMPLETED,
         CANCELLED,
-        INTERRUPTED_UNKNOWN
+        INTERRUPTED_UNKNOWN,
+        /** Migration-only state representing a legacy checkpoint saved by diag.2/diag.3 during removed cleanup. */
+        LEGACY_CLEANUP_REMOVED
     }
 
     public enum RecoveryAction {
@@ -54,16 +49,15 @@ public final class LaunchSequenceCheckpoint {
         public final int queueSize;
         public final State state;
         public final int currentIndex;
+        public final String currentItemId;
         public final int completedCount;
-        public final boolean cleanupAttempted;
-        public final String cleanupBackend;
-        public final String cleanupOutcome;
         public final int ownerProcessPid;
         public final long createdWallTimeMs;
         public final long updatedWallTimeMs;
         public final long deadlineWallTimeMs;
         public final boolean cancelled;
         public final boolean interruptedNonIdempotent;
+        public final boolean migratedFromRemovedCleanup;
         public final String reason;
 
         public Checkpoint(String sessionId,
@@ -73,16 +67,15 @@ public final class LaunchSequenceCheckpoint {
                           int queueSize,
                           State state,
                           int currentIndex,
+                          String currentItemId,
                           int completedCount,
-                          boolean cleanupAttempted,
-                          String cleanupBackend,
-                          String cleanupOutcome,
                           int ownerProcessPid,
                           long createdWallTimeMs,
                           long updatedWallTimeMs,
                           long deadlineWallTimeMs,
                           boolean cancelled,
                           boolean interruptedNonIdempotent,
+                          boolean migratedFromRemovedCleanup,
                           String reason) {
             this.sessionId = safe(sessionId);
             this.triggerSource = safe(triggerSource);
@@ -91,16 +84,15 @@ public final class LaunchSequenceCheckpoint {
             this.queueSize = Math.max(0, queueSize);
             this.state = state == null ? State.IDLE : state;
             this.currentIndex = Math.max(0, currentIndex);
+            this.currentItemId = safe(currentItemId);
             this.completedCount = Math.max(0, completedCount);
-            this.cleanupAttempted = cleanupAttempted;
-            this.cleanupBackend = safe(cleanupBackend);
-            this.cleanupOutcome = safe(cleanupOutcome);
             this.ownerProcessPid = ownerProcessPid;
             this.createdWallTimeMs = createdWallTimeMs;
             this.updatedWallTimeMs = updatedWallTimeMs;
             this.deadlineWallTimeMs = deadlineWallTimeMs;
             this.cancelled = cancelled;
             this.interruptedNonIdempotent = interruptedNonIdempotent;
+            this.migratedFromRemovedCleanup = migratedFromRemovedCleanup;
             this.reason = safe(reason);
         }
 
@@ -110,10 +102,8 @@ public final class LaunchSequenceCheckpoint {
 
         public Checkpoint withTransition(State nextState,
                                          int nextIndex,
+                                         String nextItemId,
                                          int nextCompletedCount,
-                                         boolean nextCleanupAttempted,
-                                         String nextCleanupBackend,
-                                         String nextCleanupOutcome,
                                          boolean nextCancelled,
                                          boolean nextNonIdempotent,
                                          String nextReason,
@@ -126,16 +116,15 @@ public final class LaunchSequenceCheckpoint {
                     queueSize,
                     nextState,
                     nextIndex,
+                    nextItemId,
                     nextCompletedCount,
-                    nextCleanupAttempted,
-                    nextCleanupBackend,
-                    nextCleanupOutcome,
                     ownerProcessPid,
                     createdWallTimeMs,
                     nowWallMs,
                     deadlineWallTimeMs,
                     nextCancelled,
                     nextNonIdempotent,
+                    migratedFromRemovedCleanup,
                     nextReason);
         }
 
@@ -149,16 +138,15 @@ public final class LaunchSequenceCheckpoint {
                 o.put("queueSize", queueSize);
                 o.put("state", state.name());
                 o.put("currentIndex", currentIndex);
+                o.put("currentItemId", currentItemId);
                 o.put("completedCount", completedCount);
-                o.put("cleanupAttempted", cleanupAttempted);
-                o.put("cleanupBackend", cleanupBackend);
-                o.put("cleanupOutcome", cleanupOutcome);
                 o.put("ownerProcessPid", ownerProcessPid);
                 o.put("createdWallTimeMs", createdWallTimeMs);
                 o.put("updatedWallTimeMs", updatedWallTimeMs);
                 o.put("deadlineWallTimeMs", deadlineWallTimeMs);
                 o.put("cancelled", cancelled);
                 o.put("interruptedNonIdempotent", interruptedNonIdempotent);
+                o.put("migratedFromRemovedCleanup", migratedFromRemovedCleanup);
                 o.put("reason", reason);
             } catch (JSONException ignored) {
             }
@@ -169,11 +157,21 @@ public final class LaunchSequenceCheckpoint {
             if (jsonStr == null || jsonStr.trim().isEmpty()) return null;
             try {
                 JSONObject o = new JSONObject(jsonStr);
+                String rawState = o.optString("state", State.IDLE.name());
+                boolean migratedCleanup = o.optBoolean("migratedFromRemovedCleanup", false);
                 State st;
-                try {
-                    st = State.valueOf(o.optString("state", State.IDLE.name()));
-                } catch (IllegalArgumentException e) {
-                    st = State.INTERRUPTED_UNKNOWN;
+                if ("CLEANUP_IN_PROGRESS".equals(rawState)
+                        || "CLEANUP_VERIFIED".equals(rawState)
+                        || "CLEANUP_UNVERIFIED".equals(rawState)
+                        || "CLEANUP_ABORTED".equals(rawState)) {
+                    st = State.LEGACY_CLEANUP_REMOVED;
+                    migratedCleanup = true;
+                } else {
+                    try {
+                        st = State.valueOf(rawState);
+                    } catch (IllegalArgumentException e) {
+                        st = State.INTERRUPTED_UNKNOWN;
+                    }
                 }
                 return new Checkpoint(
                         o.optString("sessionId", ""),
@@ -183,16 +181,15 @@ public final class LaunchSequenceCheckpoint {
                         o.optInt("queueSize", 0),
                         st,
                         o.optInt("currentIndex", 0),
+                        o.optString("currentItemId", ""),
                         o.optInt("completedCount", 0),
-                        o.optBoolean("cleanupAttempted", false),
-                        o.optString("cleanupBackend", ""),
-                        o.optString("cleanupOutcome", ""),
                         o.optInt("ownerProcessPid", -1),
                         o.optLong("createdWallTimeMs", 0L),
                         o.optLong("updatedWallTimeMs", 0L),
                         o.optLong("deadlineWallTimeMs", 0L),
                         o.optBoolean("cancelled", false),
                         o.optBoolean("interruptedNonIdempotent", false),
+                        migratedCleanup,
                         o.optString("reason", ""));
             } catch (JSONException e) {
                 return null;
@@ -215,8 +212,8 @@ public final class LaunchSequenceCheckpoint {
     private LaunchSequenceCheckpoint() {}
 
     /**
-     * Computes a privacy-safe deterministic fingerprint of the launch queue structure
-     * (never embeds raw user search queries).
+     * Computes a privacy-safe deterministic fingerprint of the launch queue structure,
+     * including stable item IDs and per-item enabled flags (never embeds raw user search queries).
      */
     public static String computeQueueFingerprint(List<LaunchItem> queue) {
         if (queue == null || queue.isEmpty()) return "empty";
@@ -225,6 +222,8 @@ public final class LaunchSequenceCheckpoint {
             LaunchItem item = queue.get(i);
             if (item == null) continue;
             sb.append(i).append(':')
+                    .append(safe(item.getId())).append(':')
+                    .append(item.isEnabled()).append(':')
                     .append(safe(item.getType())).append(':')
                     .append(safe(item.getPackageName())).append(':')
                     .append(item.getDelaySeconds()).append(':')
@@ -259,14 +258,35 @@ public final class LaunchSequenceCheckpoint {
     }
 
     /**
+     * Resolves a safe starting index in the current queue matching the checkpoint's stable item ID
+     * or original index, then skips any disabled items so resume never triggers the wrong item.
+     */
+    public static int resolveResumeIndexForQueue(List<LaunchItem> queue, Checkpoint cp, int baseIndex) {
+        if (queue == null || queue.isEmpty()) return 0;
+        int idx = Math.max(0, baseIndex);
+        if (cp != null && !cp.currentItemId.isEmpty() && idx == cp.currentIndex) {
+            // Confirm item ID still matches the index; if shifted, locate by stable ID
+            if (idx < queue.size() && !cp.currentItemId.equals(queue.get(idx).getId())) {
+                for (int i = 0; i < queue.size(); i++) {
+                    if (cp.currentItemId.equals(queue.get(i).getId())) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+        }
+        return idx;
+    }
+
+    /**
      * Pure-Java recovery policy evaluator.
      *
      * <p>Key safety invariants:
      * <ul>
-     *   <li>Never replays cleanup automatically after interruption.</li>
+     *   <li>Legacy cleanup-in-flight checkpoints are migrated cleanly and NEVER run cleanup.</li>
      *   <li>Never replays non-idempotent actions (media keys / playlist search) automatically.</li>
      *   <li>Invalidates checkpoints across boot sessions, expired deadlines, or edited queues.</li>
-     *   <li>On START_STICKY restart, NEVER blindly re-cleans or restarts ambiguous sequences.</li>
+     *   <li>On START_STICKY restart, waits for explicit user confirmation rather than silently re-running.</li>
      * </ul>
      * </p>
      */
@@ -292,6 +312,21 @@ public final class LaunchSequenceCheckpoint {
         if (cp.deadlineWallTimeMs > 0L && nowWallMs > cp.deadlineWallTimeMs) {
             return new RecoveryDecision(RecoveryAction.DISCARD_STALE, 0, "checkpoint_deadline_expired");
         }
+
+        // Legacy cleanup checkpoints migrated from diag.2/diag.3 had old queue fingerprints without item IDs:
+        // discard if stale or queue empty; otherwise wait for user confirmation (never auto-run cleanup).
+        if (cp.state == State.LEGACY_CLEANUP_REMOVED || cp.migratedFromRemovedCleanup) {
+            if (cp.queueSize == 0) {
+                return new RecoveryDecision(RecoveryAction.DISCARD_STALE, 0, "legacy_cleanup_empty_queue");
+            }
+            if (explicitUserResume) {
+                return new RecoveryDecision(RecoveryAction.SAFE_RESUME_REMAINING, 0,
+                        "migrated_legacy_cleanup_ignored_resume_from_index_0");
+            }
+            return new RecoveryDecision(RecoveryAction.WAIT_USER_CONFIRMATION, 0,
+                    "migrated_legacy_cleanup_phase_removed");
+        }
+
         if (currentQueueFingerprint == null || !currentQueueFingerprint.equals(cp.queueFingerprint)) {
             return new RecoveryDecision(RecoveryAction.DISCARD_STALE, 0, "queue_modified_since_checkpoint");
         }
@@ -299,15 +334,8 @@ public final class LaunchSequenceCheckpoint {
             return new RecoveryDecision(RecoveryAction.DISCARD_STALE, 0, "no_remaining_items");
         }
 
-        // If process died during cleanup or non-idempotent step, NEVER auto-replay cleanup or media keys.
-        boolean ambiguousState = cp.state == State.CLEANUP_IN_PROGRESS
-                || cp.state == State.CLEANUP_ABORTED
-                || cp.state == State.INTERRUPTED_UNKNOWN
-                || cp.interruptedNonIdempotent;
-
         int safeResumeIndex = cp.currentIndex;
         if (cp.interruptedNonIdempotent && cp.state == State.LAUNCH_ITEM) {
-            // Skip the uncertain non-idempotent item if user later confirms resume
             safeResumeIndex = Math.min(cp.queueSize, cp.currentIndex + 1);
         }
 
@@ -317,16 +345,9 @@ public final class LaunchSequenceCheckpoint {
                         "only_uncertain_last_item_remained");
             }
             return new RecoveryDecision(RecoveryAction.SAFE_RESUME_REMAINING, safeResumeIndex,
-                    "user_confirmed_resume_skipping_cleanup_from_index_" + safeResumeIndex);
+                    "user_confirmed_resume_from_index_" + safeResumeIndex);
         }
 
-        if (ambiguousState) {
-            return new RecoveryDecision(RecoveryAction.WAIT_USER_CONFIRMATION, safeResumeIndex,
-                    "interrupted_in_ambiguous_or_cleanup_phase:" + cp.state.name());
-        }
-
-        // Even for deterministic states (WAITING / CLEANUP_VERIFIED / CLEANUP_UNVERIFIED / PREPARED),
-        // wait for explicit user confirmation rather than silently re-running on UI reopen or START_STICKY.
         return new RecoveryDecision(RecoveryAction.WAIT_USER_CONFIRMATION, safeResumeIndex,
                 "interrupted_process_died:" + cp.ownerProcessPid + "->" + currentPid + ":" + cp.state.name());
     }
@@ -345,7 +366,6 @@ public final class LaunchSequenceCheckpoint {
     public static void saveSync(Context context, Checkpoint checkpoint) {
         if (context == null || checkpoint == null) return;
         SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        // Synchronous commit() ensures state survives unexpected process termination.
         sp.edit().putString(KEY_SEQUENCE_CHECKPOINT, checkpoint.toJson().toString()).commit();
     }
 
@@ -373,14 +393,11 @@ public final class LaunchSequenceCheckpoint {
         if (state == null) return "閒置";
         switch (state) {
             case PREPARED: return "已準備序列";
-            case CLEANUP_IN_PROGRESS: return "清理進行中";
-            case CLEANUP_VERIFIED: return "清理已確認";
-            case CLEANUP_UNVERIFIED: return "清理已完成（未驗證）";
-            case CLEANUP_ABORTED: return "清理中止";
             case WAITING: return "等待啟動下一項";
             case LAUNCH_ITEM: return "啟動項目執行中";
             case COMPLETED: return "已完成";
             case CANCELLED: return "已取消";
+            case LEGACY_CLEANUP_REMOVED: return "舊版階段已忽略";
             case INTERRUPTED_UNKNOWN: return "程序意外中斷";
             case IDLE:
             default:

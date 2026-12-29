@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Column A: Wi-Fi Priority Guard -->
+        <!-- Column A: Wi-Fi Fast Reconnect Guard -->
         <LinearLayout
             android:id="@+id/networkColPrimary"
             android:layout_width="match_parent"
@@ -53,16 +53,36 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
-                            android:text="Wi-Fi 優先級守護與斷線切換"
+                            android:text="Wi-Fi 守護與斷線快速重連"
                             android:textAppearance="@style/TextAppearance.Fyt.SectionTitle" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/wifi_guard_policy_hint"
+                        android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+
+                    <!-- Live Honest Guard Status -->
+                    <TextView
+                        android:id="@+id/tvWifiLiveStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_pill_tonal"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="8dp"
+                        android:text="守護狀態：已關閉"
+                        android:textAppearance="@style/TextAppearance.Fyt.Caption"
+                        android:textStyle="bold" />
 
                     <!-- Location Permission Inline Status -->
                     <LinearLayout
                         android:id="@+id/cardLocationPerm"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
                         android:background="@drawable/bg_pill_tonal"
                         android:clickable="true"
                         android:focusable="true"
@@ -81,7 +101,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="精確定位權限（Android 10 讀取／切換 SSID 必備）"
+                                android:text="精確定位權限（Android 10 讀取 Wi-Fi 掃描與 SSID 必備）"
                                 android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
                             <TextView
@@ -107,7 +127,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:minHeight="48dp"
                         android:orientation="horizontal">
@@ -116,7 +136,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="啟用 Wi-Fi 自動守護（斷線自動切換備援熱點）"
+                            android:text="啟用 Wi-Fi 守護（斷線立即找下一個可用指定 SSID）"
                             android:textAppearance="@style/TextAppearance.Fyt.Body" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -137,13 +157,125 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="開機後自動執行優先連線"
+                            android:text="開機／喚醒時立即檢查未連線 Wi-Fi"
                             android:textAppearance="@style/TextAppearance.Fyt.Body" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchWifiBootConnect"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- Reconnect Speed Mode & Check Interval -->
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="8dp"
+                        android:background="@color/md_outline_variant" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="斷線重試檢查模式"
+                        android:textAppearance="@style/TextAppearance.Fyt.Body"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupWifiSpeedMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWifiModeTurbo"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="極速模式（1 秒）" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWifiModeCustom"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="自訂間隔" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:id="@+id/tvWifiSpeedModeDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/wifi_mode_turbo_desc"
+                        android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutWifiCustomInterval"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="無可用網路時的檢查節奏（秒）"
+                            android:textAppearance="@style/TextAppearance.Fyt.Caption"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupWifiInterval"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipWifiInt1"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                android:text="1 秒" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipWifiInt2"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                android:text="2 秒" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipWifiInt3"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                android:text="3 秒" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipWifiInt5"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                android:text="5 秒" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipWifiInt10"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="44dp"
+                                android:text="10 秒" />
+                        </com.google.android.material.chip.ChipGroup>
                     </LinearLayout>
 
                     <!-- Wi-Fi Action Buttons -->
@@ -172,13 +304,30 @@
                             android:text="掃描附近" />
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTestWifi"
-                        style="@style/Widget.Fyt.Button.Filled"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="立即測試優先連線" />
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnTestWifi"
+                            style="@style/Widget.Fyt.Button.Filled"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="立即測試連線" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenSystemWifiSettings"
+                            style="@style/Widget.Fyt.Button.Outlined"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="系統 Wi-Fi 設定" />
+                    </LinearLayout>
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvWifiSsids"
@@ -374,7 +523,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="未開啟"
+                                android:text="授權：未開啟｜服務：未連線"
                                 android:textColor="@color/status_warning"
                                 android:textSize="@dimen/text_body"
                                 android:textStyle="bold" />

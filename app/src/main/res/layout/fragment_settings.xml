@@ -256,7 +256,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="包含啟動清單、清理模式與排除項、主題、Wi-Fi、藍牙與更新頻道。為確保安全，高副作用強制停止偏好不會隨匯入自動開啟。"
+                        android:text="包含啟動清單（含各項目開關與重建任務設定）、主題、Wi-Fi 守護與重連節奏、藍牙與更新頻道。相容匯入舊版備份檔。"
                         android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
                     <LinearLayout
@@ -319,7 +319,7 @@
                             android:background="@drawable/bg_pill_tonal"
                             android:paddingHorizontal="10dp"
                             android:paddingVertical="4dp"
-                            android:text="v1.3.0-beta.2"
+                            android:text="v1.3.0"
                             android:textColor="@color/md_primary"
                             android:textSize="@dimen/text_caption"
                             android:textStyle="bold" />
@@ -408,7 +408,7 @@
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_pill_tonal"
                         android:padding="10dp"
-                        android:text="下載安裝前將自動驗證套件名稱、版本遞增與簽章憑證相容性。"
+                        android:text="下載安裝前將自動驗證 SHA-256、套件名稱、版本號與原簽章憑證相容性。"
                         android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
                     <com.google.android.material.button.MaterialButton
@@ -418,6 +418,15 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="立即檢查更新" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOtaSecondaryAction"
+                        style="@style/Widget.Fyt.Button.Tonal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="安裝已驗證的更新檔"
+                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -473,13 +482,6 @@
                             android:layout_weight="1"
                             android:text="GitHub 專案" />
                     </LinearLayout>
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnOpenFytDiagnosticsFromSettings"
-                        style="@style/Widget.Fyt.Button.Outlined"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="開啟 FYT 原廠清理診斷（實車對照）" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

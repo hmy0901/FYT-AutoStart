@@ -32,23 +32,78 @@
             android:text="com.example.app"
             android:textAppearance="@style/TextAppearance.Fyt.Caption" />
 
+        <!-- Per-Item Enabled Toggle inside Edit Sheet -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_pill_tonal"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="啟用此啟動項目"
+                    android:textAppearance="@style/TextAppearance.Fyt.Body"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="停用時將略過此項目與其啟動前等待時間，不會刪除原本設定。"
+                    android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+            </LinearLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchItemEnabledInSheet"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
         <!-- Primary Action to change App / edit volume / media / playlist -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnChangeTarget"
             style="@style/Widget.Fyt.Button.Tonal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:text="更換應用程式" />
 
         <!-- Delay Stepper & Direct Numeric Input -->
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="啟動前延遲（秒，0 ~ 300）"
-            android:textAppearance="@style/TextAppearance.Fyt.Body"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/edit_wait_seconds_label"
+                android:textAppearance="@style/TextAppearance.Fyt.Body"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvDelayPreview"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="啟動前等 5 秒"
+                android:textColor="@color/md_primary"
+                android:textSize="@dimen/text_caption"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -149,7 +204,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="以重建任務模式啟動"
+                    android:text="@string/recreate_task_title"
                     android:textAppearance="@style/TextAppearance.Fyt.Body"
                     android:textStyle="bold" />
 
@@ -157,7 +212,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="使用 NEW_TASK + CLEAR_TASK，僅套用至此 App（如休眠喚醒後偶發未顯示的 Google 相簿）；不等於強制停止。"
+                    android:text="@string/recreate_task_desc"
                     android:textAppearance="@style/TextAppearance.Fyt.Caption" />
             </LinearLayout>
 

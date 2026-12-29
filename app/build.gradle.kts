@@ -38,10 +38,10 @@ android {
         applicationId = "com.fyt.autostart"
         minSdk = 26
         targetSdk = 29
-        // Phase 3 diagnostic candidate (upgradable in-place from beta.2 v8, diag.1 v9 & diag.2 v10;
-        // formal v1.3.0-beta.3 will use versionCode >= 12 once real-vehicle acceptance passes).
-        versionCode = 11
-        versionName = "1.3.0-beta.2.diag.3"
+        // v1.3.0 Stable release (in-place upgradable from v1.2.3 code 6 through diag.3 code 11;
+        // future experimental cleanup line will start at v1.4.0-beta.1 with versionCode >= 13).
+        versionCode = 12
+        versionName = "1.3.0"
     }
 
     buildFeatures {
@@ -137,10 +137,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
-
-    // Optional Shizuku API (official Maven Central artifacts, only active when user installs & grants Shizuku)
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

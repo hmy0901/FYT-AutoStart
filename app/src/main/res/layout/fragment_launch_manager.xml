@@ -23,7 +23,7 @@
             android:orientation="vertical" />
     </androidx.core.widget.NestedScrollView>
 
-    <!-- Wide / Automotive Two-Column Container (>= 720dp: 58% Left Queue / 42% Right Controls) -->
+    <!-- Wide / Automotive Two-Column Container (>= 720dp: 62% Left Queue / 38% Right Status & Diagnostics) -->
     <LinearLayout
         android:id="@+id/twoPaneContainer"
         android:layout_width="match_parent"
@@ -39,7 +39,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="12dp"
-            android:layout_weight="58"
+            android:layout_weight="62"
             android:clipToPadding="false"
             android:fillViewport="true"
             android:paddingBottom="24dp">
@@ -56,7 +56,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="4dp"
-            android:layout_weight="42"
+            android:layout_weight="38"
             android:clipToPadding="false"
             android:fillViewport="true"
             android:paddingBottom="24dp">
@@ -69,7 +69,7 @@
         </androidx.core.widget.NestedScrollView>
     </LinearLayout>
 
-    <!-- Hidden staging host holding the 3 modular cards before responsive placement -->
+    <!-- Hidden staging host holding the 2 modular cards before responsive placement -->
     <LinearLayout
         android:id="@+id/stagingHost"
         android:layout_width="match_parent"
@@ -77,7 +77,7 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Section 1: Auto-Start Status & Quick Run Hero Card -->
+        <!-- Section 1: Auto-Start Status, Diagnostics & Checkpoint Recovery Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/sectionStatusCard"
             style="@style/Widget.Fyt.Card"
@@ -124,7 +124,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="0 個項目・依序執行"
+                            android:text="0 個項目 · 依序執行"
                             android:textAppearance="@style/TextAppearance.Fyt.Caption" />
                     </LinearLayout>
 
@@ -242,7 +242,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="10dp"
                                 android:layout_weight="1"
-                                android:text="偵測到上次啟動序列遭中斷，不會自動重跑清理。"
+                                android:text="偵測到上次啟動序列遭中斷，請決定是否繼續剩餘項目。"
                                 android:textColor="@color/md_on_surface"
                                 android:textSize="@dimen/text_caption"
                                 android:textStyle="bold" />
@@ -261,7 +261,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
-                                android:text="略過清理，繼續剩餘" />
+                                android:text="繼續剩餘項目" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnDismissCheckpoint"
@@ -273,6 +273,17 @@
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
+
+                <!-- General Launch & Network Diagnostics Entry -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnViewDiagnostics"
+                    style="@style/Widget.Fyt.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/btn_view_diagnostics"
+                    app:icon="@drawable/ic_diagnostics"
+                    app:iconGravity="textStart" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -306,14 +317,15 @@
                             android:id="@+id/tvQueueTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="啟動順序 (0)"
+                            android:text="啟動順序（0）"
                             android:textAppearance="@style/TextAppearance.Fyt.SectionTitle" />
 
                         <TextView
+                            android:id="@+id/tvQueueSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="長按拖曳或在編輯中調整順序與延遲"
+                            android:text="@string/queue_subtitle_empty"
                             android:textAppearance="@style/TextAppearance.Fyt.Caption" />
                     </LinearLayout>
 
@@ -354,164 +366,19 @@
                         android:textAppearance="@style/TextAppearance.Fyt.Body"
                         android:textColor="@color/md_on_surface_variant" />
                 </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
 
-        <!-- Section 3: Pre-Launch Cleanup & Diagnostics Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/sectionCleanupCard"
-            style="@style/Widget.Fyt.Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/card_padding">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_cleaning"
-                        app:tint="@color/md_primary" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/cleanup_switch_title"
-                            android:textAppearance="@style/TextAppearance.Fyt.SectionTitle" />
-
-                        <TextView
-                            android:id="@+id/tvCleanupModeSummary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="自動選擇・全部一般背景 App・等待 2 秒"
-                            android:textAppearance="@style/TextAppearance.Fyt.Caption" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchPreLaunchCleanup"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:contentDescription="@string/cleanup_switch_title" />
-                </LinearLayout>
-
-                <!-- Honest Capability Status Row (Icon + Text, never color-only) -->
-                <LinearLayout
-                    android:id="@+id/layoutCleanupCapabilityBadge"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_pill_tonal"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="10dp">
-
-                    <ImageView
-                        android:id="@+id/ivCleanupStatusIcon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_check_circle"
-                        app:tint="@color/status_success" />
-
-                    <TextView
-                        android:id="@+id/tvCleanupCapabilityText"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:text="裝置能力檢測中..."
-                        android:textAppearance="@style/TextAppearance.Fyt.Caption"
-                        android:textColor="@color/md_on_surface" />
-                </LinearLayout>
-
-                <!-- Action Buttons: Detail Config + Test Cleanup -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCleanupDetail"
-                        style="@style/Widget.Fyt.Button.Tonal"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="詳細設定"
-                        app:icon="@drawable/ic_tune"
-                        app:iconGravity="textStart" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTestCleanupNow"
-                        style="@style/Widget.Fyt.Button.Outlined"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="測試清理"
-                        app:icon="@drawable/ic_cleaning"
-                        app:iconGravity="textStart" />
-                </LinearLayout>
-
-                <!-- Last Cleanup Result Summary -->
                 <TextView
-                    android:id="@+id/tvLastCleanupSummary"
+                    android:id="@+id/tvQueueTotalWaitFooter"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="最近一次清理：尚未執行"
-                    android:textAppearance="@style/TextAppearance.Fyt.Caption" />
-
-                <!-- Diagnostics & FYT OEM Diagnostics Row (same single-row height as beta.2) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnViewDiagnostics"
-                        style="@style/Widget.Fyt.Button.Outlined"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="@string/btn_view_diagnostics"
-                        app:icon="@drawable/ic_diagnostics"
-                        app:iconGravity="textStart" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnFytOemDiagnostics"
-                        style="@style/Widget.Fyt.Button.Tonal"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="FYT 原廠診斷"
-                        app:icon="@drawable/ic_shield_check"
-                        app:iconGravity="textStart" />
-                </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_pill_tonal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:text="總設定等待時間：0 秒（只計已啟用項目，不含連線或啟動耗時）"
+                    android:textAppearance="@style/TextAppearance.Fyt.Caption"
+                    android:textColor="@color/md_on_surface"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

@@ -16,7 +16,6 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 
@@ -131,7 +130,6 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
     @Override
     protected void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
         super.onRestoreInstanceState(savedInstanceState);
-        // Re-sync nav highlight after Android restores NavigationRail/BottomNav view state
         int menuId = currentDestination == DEST_NETWORK_VOICE ? R.id.nav_network_voice
                 : (currentDestination == DEST_SETTINGS ? R.id.nav_settings : R.id.nav_launch);
         syncingNavSelection = true;
@@ -166,6 +164,9 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         refreshTopBarState();
         if (launchFragment != null) {
             launchFragment.refreshDynamicState();
+        }
+        if (networkVoiceFragment != null) {
+            networkVoiceFragment.refreshWifiGuardStatus();
         }
     }
 
@@ -269,7 +270,7 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
 
     private void setupHeaderActions() {
         btnTopRunTest.setOnClickListener(v -> {
-            if (SequentialLaunchService.isSequenceRunning() || SequentialLaunchService.isCleanupRunning()) {
+            if (SequentialLaunchService.isSequenceRunning()) {
                 cancelRunningServiceWork();
             } else {
                 triggerManualLaunchTest();
@@ -301,11 +302,6 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         });
     }
 
-    /**
-     * Switches between BottomNavigationView (compact < 600dp) and NavigationRailView (>= 600dp).
-     * Uses real available screenWidthDp (not orientation alone) so 800x480 / 1024x600 / 1280x720
-     * car head units and tablets get a cohesive wide Automotive navigation rail without duplicate nav.
-     */
     private void applyResponsiveChrome(Configuration config) {
         boolean useRail = config.screenWidthDp >= 600;
         navigationRail.setVisibility(useRail ? View.VISIBLE : View.GONE);
@@ -318,7 +314,6 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         btnTopQuickSettings.setVisibility(useRail || currentDestination == DEST_SETTINGS
                 ? View.GONE : View.VISIBLE);
 
-        // Keep active indicator pill synced when chrome transitions between compact and wide
         int menuId = currentDestination == DEST_NETWORK_VOICE ? R.id.nav_network_voice
                 : (currentDestination == DEST_SETTINGS ? R.id.nav_settings : R.id.nav_launch);
         syncingNavSelection = true;
@@ -333,12 +328,11 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         btnTopQuickSettings.setVisibility(useRail || currentDestination == DEST_SETTINGS
                 ? View.GONE : View.VISIBLE);
 
-        boolean running = SequentialLaunchService.isSequenceRunning()
-                || SequentialLaunchService.isCleanupRunning();
+        boolean running = SequentialLaunchService.isSequenceRunning();
         boolean autoEnabled = PrefsManager.isAutoStartEnabled(this);
 
         if (running) {
-            tvTopStatusPill.setText("序列／清理執行中");
+            tvTopStatusPill.setText("啟動序列執行中");
             tvTopStatusPill.setTextColor(ContextCompat.getColor(this, R.color.md_primary));
             btnTopRunTest.setText(R.string.btn_cancel_sequence);
             btnTopRunTest.setIconResource(R.drawable.ic_stop);
@@ -362,40 +356,12 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
             Toast.makeText(this, "請先加入至少一個啟動項目", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!LaunchItem.hasAnyEnabledItem(queue)) {
+            Toast.makeText(this, "目前所有項目皆已停用，請先啟用至少一個項目", Toast.LENGTH_SHORT).show();
+            return;
+        }
         triggerSequentialService(LaunchSequenceCoordinator.SOURCE_MANUAL_TEST);
         Toast.makeText(this, "已開始執行序列啟動測試", Toast.LENGTH_SHORT).show();
-    }
-
-    public void triggerManualCleanupTest() {
-        triggerManualCleanupTest(false);
-    }
-
-    public void triggerManualCleanupTest(boolean parkedSafetyConfirmed) {
-        cancelAutoLaunchCountdown();
-        Intent serviceIntent = new Intent(this, SequentialLaunchService.class);
-        serviceIntent.setAction(SequentialLaunchService.ACTION_TEST_CLEANUP);
-        serviceIntent.putExtra(SequentialLaunchService.EXTRA_PARKED_CONFIRMED, parkedSafetyConfirmed);
-        ContextCompat.startForegroundService(this, serviceIntent);
-        Toast.makeText(this, "已啟動背景清理測試", Toast.LENGTH_SHORT).show();
-    }
-
-    public void triggerTargetedSingleCardTest(java.util.ArrayList<String> targetPackages, boolean parkedConfirmed) {
-        cancelAutoLaunchCountdown();
-        Intent serviceIntent = new Intent(this, SequentialLaunchService.class);
-        serviceIntent.setAction(SequentialLaunchService.ACTION_TEST_SINGLE_CARD_CLEANUP);
-        serviceIntent.putStringArrayListExtra(SequentialLaunchService.EXTRA_TARGET_PACKAGES, targetPackages);
-        serviceIntent.putExtra(SequentialLaunchService.EXTRA_PARKED_CONFIRMED, parkedConfirmed);
-        serviceIntent.putExtra(SequentialLaunchService.EXTRA_MAX_CARDS,
-                targetPackages == null || targetPackages.isEmpty() ? 1 : Math.min(2, targetPackages.size()));
-        ContextCompat.startForegroundService(this, serviceIntent);
-        Toast.makeText(this, "已啟動停車逐卡無障礙試驗（絕不點擊全部清除）", Toast.LENGTH_SHORT).show();
-    }
-
-    public void openFytDiagnosticsSheet() {
-        cancelAutoLaunchCountdown();
-        if (launchFragment != null && launchFragment.isAdded()) {
-            launchFragment.showFytOemDiagnosticsSheet();
-        }
     }
 
     public void cancelRunningServiceWork() {
@@ -410,7 +376,7 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         Intent resumeIntent = new Intent(this, SequentialLaunchService.class);
         resumeIntent.setAction(SequentialLaunchService.ACTION_RESUME_CHECKPOINT);
         ContextCompat.startForegroundService(this, resumeIntent);
-        Toast.makeText(this, "已略過清理，繼續執行剩餘啟動項目", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已開始繼續執行剩餘啟動項目", Toast.LENGTH_SHORT).show();
     }
 
     public void dismissInterruptedCheckpoint() {
@@ -427,7 +393,7 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
 
     private void maybeStartAutoLaunchCountdown() {
         List<LaunchItem> queue = PrefsManager.getLaunchQueue(this);
-        if (!PrefsManager.isAutoStartEnabled(this) || queue.isEmpty()) {
+        if (!PrefsManager.isAutoStartEnabled(this) || !LaunchItem.hasAnyEnabledItem(queue)) {
             return;
         }
         if (SequentialLaunchService.isSequenceRunning()
@@ -490,41 +456,6 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
         String theme = intent.getStringExtra("debug_theme");
         intent.removeExtra("debug_theme");
         String sheet = intent.getStringExtra("debug_open_sheet");
-        boolean seedCheckpoint = intent.getBooleanExtra("debug_seed_interrupted_checkpoint", false);
-        intent.removeExtra("debug_seed_interrupted_checkpoint");
-        boolean clearCheckpoint = intent.getBooleanExtra("debug_clear_checkpoint", false);
-        intent.removeExtra("debug_clear_checkpoint");
-
-        if (clearCheckpoint) {
-            LaunchSequenceCheckpoint.clearSync(this);
-            if (launchFragment != null) launchFragment.refreshDynamicState();
-        } else if (seedCheckpoint) {
-            List<LaunchItem> q = PrefsManager.getLaunchQueue(this);
-            if (!q.isEmpty()) {
-                long now = System.currentTimeMillis();
-                LaunchSequenceCheckpoint.Checkpoint sample = new LaunchSequenceCheckpoint.Checkpoint(
-                        "debug-cp-qa",
-                        LaunchSequenceCoordinator.SOURCE_COLD_BOOT,
-                        LaunchSequenceCheckpoint.readDeviceBootCount(this),
-                        LaunchSequenceCheckpoint.computeQueueFingerprint(q),
-                        q.size(),
-                        LaunchSequenceCheckpoint.State.CLEANUP_IN_PROGRESS,
-                        0,
-                        0,
-                        true,
-                        CleanupMode.RECENTS_A11Y,
-                        "IN_PROGRESS",
-                        999999,
-                        now - 5000L,
-                        now - 3000L,
-                        now + 600_000L,
-                        false,
-                        false,
-                        "debug_qa_seeded_interruption");
-                LaunchSequenceCheckpoint.saveSync(this, sample);
-                if (launchFragment != null) launchFragment.refreshDynamicState();
-            }
-        }
 
         if (theme != null && !theme.isEmpty()) {
             String normalized = PrefsManager.normalizeThemeMode(theme);
@@ -546,16 +477,12 @@ public class MainActivity extends AppCompatActivity implements SequentialLaunchS
                 if (isFinishing() || isDestroyed() || launchFragment == null || !launchFragment.isAdded()) {
                     return;
                 }
-                if ("cleanup".equals(sheet)) {
-                    launchFragment.showCleanupDetailSheet();
-                } else if ("edit".equals(sheet)) {
+                if ("edit".equals(sheet)) {
                     launchFragment.openEditSheetForFirstItem();
                 } else if ("picker".equals(sheet)) {
                     launchFragment.openAppPickerForAdd();
                 } else if ("diagnostics".equals(sheet)) {
                     launchFragment.showDiagnosticLogsDialog();
-                } else if ("fyt_diag".equals(sheet)) {
-                    launchFragment.showFytOemDiagnosticsSheet();
                 }
             }, 350L);
         }

@@ -30,6 +30,7 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
@@ -45,8 +46,13 @@ public class NetworkVoiceFragment extends Fragment {
     private LinearLayout colSecondary;
 
     private TextView tvLocationStatus;
+    private TextView tvWifiLiveStatus;
     private MaterialSwitch switchWifiGuard;
     private MaterialSwitch switchWifiBootConnect;
+    private ChipGroup chipGroupWifiSpeedMode;
+    private TextView tvWifiSpeedModeDesc;
+    private View layoutWifiCustomInterval;
+    private ChipGroup chipGroupWifiInterval;
     private RecyclerView rvWifiSsids;
     private TextView tvWifiEmptyHint;
 
@@ -65,7 +71,10 @@ public class NetworkVoiceFragment extends Fragment {
         super.onCreate(savedInstanceState);
         locationPermLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(),
-                result -> updateLocationStatus());
+                result -> {
+                    updateLocationStatus();
+                    notifyServiceWifiConfigChanged();
+                });
     }
 
     @Nullable
@@ -84,8 +93,13 @@ public class NetworkVoiceFragment extends Fragment {
         colSecondary = view.findViewById(R.id.networkColSecondary);
 
         tvLocationStatus = view.findViewById(R.id.tvLocationStatus);
+        tvWifiLiveStatus = view.findViewById(R.id.tvWifiLiveStatus);
         switchWifiGuard = view.findViewById(R.id.switchWifiGuard);
         switchWifiBootConnect = view.findViewById(R.id.switchWifiBootConnect);
+        chipGroupWifiSpeedMode = view.findViewById(R.id.chipGroupWifiSpeedMode);
+        tvWifiSpeedModeDesc = view.findViewById(R.id.tvWifiSpeedModeDesc);
+        layoutWifiCustomInterval = view.findViewById(R.id.layoutWifiCustomInterval);
+        chipGroupWifiInterval = view.findViewById(R.id.chipGroupWifiInterval);
         rvWifiSsids = view.findViewById(R.id.rvWifiSsids);
         tvWifiEmptyHint = view.findViewById(R.id.tvWifiEmptyHint);
 
@@ -98,6 +112,7 @@ public class NetworkVoiceFragment extends Fragment {
         wifiAdapter = new WifiSsidAdapter(view.getContext(), wifiSsids, () -> {
             PrefsManager.saveWifiSsidList(view.getContext(), wifiSsids);
             updateWifiEmptyState();
+            notifyServiceWifiConfigChanged();
         });
         rvWifiSsids.setLayoutManager(new LinearLayoutManager(view.getContext()));
         rvWifiSsids.setAdapter(wifiAdapter);
@@ -117,6 +132,7 @@ public class NetworkVoiceFragment extends Fragment {
         super.onResume();
         updateLocationStatus();
         updateA11yAssistStatus();
+        refreshWifiGuardStatus();
     }
 
     public void applyResponsiveLayout(Configuration config) {
@@ -136,9 +152,8 @@ public class NetworkVoiceFragment extends Fragment {
             colSecondary.setLayoutParams(lpB);
         } else {
             rootColumns.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            colPrimary.setLayoutParams(lp);
+            colPrimary.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             colSecondary.setLayoutParams(new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
@@ -150,11 +165,20 @@ public class NetworkVoiceFragment extends Fragment {
 
         switchWifiGuard.setOnCheckedChangeListener(null);
         switchWifiBootConnect.setOnCheckedChangeListener(null);
+        chipGroupWifiSpeedMode.setOnCheckedStateChangeListener(null);
+        chipGroupWifiInterval.setOnCheckedStateChangeListener(null);
         switchBtAutoReconnect.setOnCheckedChangeListener(null);
         switchGeminiDirectMode.setOnCheckedChangeListener(null);
 
         switchWifiGuard.setChecked(PrefsManager.isWifiGuardEnabled(ctx));
         switchWifiBootConnect.setChecked(PrefsManager.isWifiBootConnectEnabled(ctx));
+
+        String speedMode = PrefsManager.getWifiSpeedMode(ctx);
+        int intervalSec = PrefsManager.getWifiCheckIntervalSeconds(ctx);
+        chipGroupWifiSpeedMode.check(WifiReconnectConfig.MODE_CUSTOM.equals(speedMode)
+                ? R.id.chipWifiModeCustom : R.id.chipWifiModeTurbo);
+        chipGroupWifiInterval.check(intervalSecToChipId(intervalSec));
+        updateWifiModeControlsUi(speedMode, intervalSec);
 
         wifiSsids.clear();
         wifiSsids.addAll(PrefsManager.getWifiSsidList(ctx));
@@ -166,10 +190,102 @@ public class NetworkVoiceFragment extends Fragment {
 
         switchGeminiDirectMode.setChecked(PrefsManager.isGeminiDirectVoiceMode(ctx));
 
-        switchWifiGuard.setOnCheckedChangeListener((b, c) -> PrefsManager.setWifiGuardEnabled(ctx, c));
-        switchWifiBootConnect.setOnCheckedChangeListener((b, c) -> PrefsManager.setWifiBootConnectEnabled(ctx, c));
-        switchBtAutoReconnect.setOnCheckedChangeListener((b, c) -> PrefsManager.setBluetoothAutoReconnectEnabled(ctx, c));
-        switchGeminiDirectMode.setOnCheckedChangeListener((b, c) -> PrefsManager.setGeminiDirectVoiceMode(ctx, c));
+        switchWifiGuard.setOnCheckedChangeListener((b, c) -> {
+            PrefsManager.setWifiGuardEnabled(ctx, c);
+            notifyServiceWifiConfigChanged();
+            refreshWifiGuardStatus();
+        });
+        switchWifiBootConnect.setOnCheckedChangeListener((b, c) ->
+                PrefsManager.setWifiBootConnectEnabled(ctx, c));
+
+        chipGroupWifiSpeedMode.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds.isEmpty()) return;
+            String chosen = checkedIds.get(0) == R.id.chipWifiModeCustom
+                    ? WifiReconnectConfig.MODE_CUSTOM : WifiReconnectConfig.MODE_TURBO;
+            PrefsManager.setWifiSpeedMode(ctx, chosen);
+            int curInt = PrefsManager.getWifiCheckIntervalSeconds(ctx);
+            updateWifiModeControlsUi(chosen, curInt);
+            notifyServiceWifiConfigChanged();
+        });
+
+        chipGroupWifiInterval.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds.isEmpty()) return;
+            int chosenSec = chipIdToIntervalSec(checkedIds.get(0));
+            PrefsManager.setWifiCheckIntervalSeconds(ctx, chosenSec);
+            updateWifiModeControlsUi(PrefsManager.getWifiSpeedMode(ctx), chosenSec);
+            notifyServiceWifiConfigChanged();
+        });
+
+        switchBtAutoReconnect.setOnCheckedChangeListener((b, c) ->
+                PrefsManager.setBluetoothAutoReconnectEnabled(ctx, c));
+        switchGeminiDirectMode.setOnCheckedChangeListener((b, c) ->
+                PrefsManager.setGeminiDirectVoiceMode(ctx, c));
+
+        refreshWifiGuardStatus();
+    }
+
+    private void updateWifiModeControlsUi(String speedMode, int intervalSec) {
+        boolean isCustom = WifiReconnectConfig.MODE_CUSTOM.equals(speedMode);
+        if (layoutWifiCustomInterval != null) {
+            layoutWifiCustomInterval.setVisibility(isCustom ? View.VISIBLE : View.GONE);
+        }
+        if (tvWifiSpeedModeDesc != null) {
+            if (isCustom) {
+                tvWifiSpeedModeDesc.setText(getString(R.string.wifi_mode_custom_desc, intervalSec));
+            } else {
+                tvWifiSpeedModeDesc.setText(R.string.wifi_mode_turbo_desc);
+            }
+        }
+    }
+
+    public void refreshWifiGuardStatus() {
+        Context ctx = getContext();
+        if (ctx == null || tvWifiLiveStatus == null) return;
+
+        boolean enabled = PrefsManager.isWifiGuardEnabled(ctx);
+        WifiFastReconnectEngine.EngineStatusSnapshot snap = SequentialLaunchService.getWifiGuardStatusSnapshot();
+        if (!enabled) {
+            tvWifiLiveStatus.setText("守護狀態：已關閉（系統依原設定自動連線）");
+            tvWifiLiveStatus.setTextColor(ContextCompat.getColor(ctx, R.color.md_on_surface_variant));
+            return;
+        }
+        if (snap == null) {
+            tvWifiLiveStatus.setText("守護狀態：已啟用（服務啟動後將即時監聽 Wi-Fi 斷線事件）");
+            tvWifiLiveStatus.setTextColor(ContextCompat.getColor(ctx, R.color.md_primary));
+            return;
+        }
+
+        StringBuilder sb = new StringBuilder("守護狀態：");
+        sb.append(snap.statusDetail);
+        if (snap.lastLinkLossToRequestMs >= 0L) {
+            sb.append("（最近斷線→請求 ").append(snap.lastLinkLossToRequestMs).append("ms）");
+        }
+        tvWifiLiveStatus.setText(sb.toString());
+
+        if (snap.state == WifiFastReconnectEngine.State.CONNECTED_IDLE) {
+            tvWifiLiveStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_success));
+        } else if (snap.state == WifiFastReconnectEngine.State.PLATFORM_RESTRICTED_WAIT
+                || snap.state == WifiFastReconnectEngine.State.PERMISSION_MISSING
+                || snap.state == WifiFastReconnectEngine.State.WIFI_DISABLED) {
+            tvWifiLiveStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warning));
+        } else {
+            tvWifiLiveStatus.setTextColor(ContextCompat.getColor(ctx, R.color.md_primary));
+        }
+    }
+
+    private void notifyServiceWifiConfigChanged() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        boolean enabled = PrefsManager.isWifiGuardEnabled(ctx);
+        // If guard is enabled or service is already running, push updated config cleanly
+        if (enabled || SequentialLaunchService.getWifiGuardStatusSnapshot() != null) {
+            Intent intent = new Intent(ctx, SequentialLaunchService.class);
+            intent.setAction(SequentialLaunchService.ACTION_WIFI_CONFIG_CHANGED);
+            try {
+                ContextCompat.startForegroundService(ctx, intent);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void setupListeners(View view) {
@@ -178,6 +294,7 @@ public class NetworkVoiceFragment extends Fragment {
 
         view.findViewById(R.id.btnAddWifiManual).setOnClickListener(v -> showManualWifiDialog());
         view.findViewById(R.id.btnScanWifi).setOnClickListener(v -> showScanWifiDialog());
+        view.findViewById(R.id.btnOpenSystemWifiSettings).setOnClickListener(v -> openSystemWifiSettings());
         view.findViewById(R.id.btnTestWifi).setOnClickListener(v -> {
             Context ctx = getContext();
             if (ctx == null) return;
@@ -188,7 +305,7 @@ public class NetworkVoiceFragment extends Fragment {
             Intent intent = new Intent(ctx, SequentialLaunchService.class);
             intent.setAction(SequentialLaunchService.ACTION_TEST_WIFI);
             ContextCompat.startForegroundService(ctx, intent);
-            Toast.makeText(ctx, "已觸發 Wi-Fi 優先級連線測試", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, "已觸發 Wi-Fi 未連線重連評估（已連線時不切換）", Toast.LENGTH_SHORT).show();
         });
 
         view.findViewById(R.id.btnPickBtDevice).setOnClickListener(v -> showPairedBluetoothPicker());
@@ -228,6 +345,24 @@ public class NetworkVoiceFragment extends Fragment {
         });
     }
 
+    private void openSystemWifiSettings() {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startActivity(new Intent(Settings.Panel.ACTION_WIFI));
+            } else {
+                startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+            }
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+            } catch (Exception ex) {
+                Toast.makeText(ctx, "無法開啟系統 Wi-Fi 設定", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private void updateLocationStatus() {
         Context ctx = getContext();
         if (ctx == null || tvLocationStatus == null) return;
@@ -245,12 +380,14 @@ public class NetworkVoiceFragment extends Fragment {
     private void updateA11yAssistStatus() {
         Context ctx = getContext();
         if (ctx == null || tvA11yAssistStatus == null) return;
-        boolean enabled = AssistTriggerAccessibilityService.isServiceEnabled(ctx);
-        if (enabled) {
-            tvA11yAssistStatus.setText("已開啟（模擬系統級 OK Google 語音浮層）");
+        boolean connected = AssistTriggerAccessibilityService.isServiceConnected();
+        boolean authorized = AssistTriggerAccessibilityService.isAuthorizationEnabledInSettings(ctx);
+        tvA11yAssistStatus.setText(AssistTriggerAccessibilityService.getHonestStatusSummary(ctx));
+        if (connected) {
             tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_success));
+        } else if (authorized) {
+            tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warning));
         } else {
-            tvA11yAssistStatus.setText("未開啟（點此設定，不讀取螢幕內容）");
             tvA11yAssistStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warning));
         }
     }
@@ -286,7 +423,7 @@ public class NetworkVoiceFragment extends Fragment {
         new MaterialAlertDialogBuilder(ctx)
                 .setTitle("手動新增 Wi-Fi SSID")
                 .setView(et)
-                .setPositiveButton("新增", (d, w) -> addWifiSsid(et.getText().toString().trim()))
+                .setPositiveButton("新增", (d, w) -> addWifiSsid(et.getText().toString()))
                 .setNegativeButton("取消", null)
                 .show();
     }
@@ -310,8 +447,9 @@ public class NetworkVoiceFragment extends Fragment {
         Set<String> uniqueSsids = new LinkedHashSet<>();
         if (results != null) {
             for (ScanResult sr : results) {
-                if (sr.SSID != null && !sr.SSID.trim().isEmpty()) {
-                    uniqueSsids.add(sr.SSID.trim());
+                String ssid = WifiReconnectConfig.normalizeSsid(sr.SSID);
+                if (!ssid.isEmpty()) {
+                    uniqueSsids.add(ssid);
                 }
             }
         }
@@ -329,8 +467,9 @@ public class NetworkVoiceFragment extends Fragment {
                 .show();
     }
 
-    private void addWifiSsid(String ssid) {
+    private void addWifiSsid(String rawSsid) {
         Context ctx = getContext();
+        String ssid = WifiReconnectConfig.normalizeSsid(rawSsid);
         if (ctx == null || ssid.isEmpty()) return;
         if (wifiSsids.contains(ssid)) {
             Toast.makeText(ctx, "此 SSID 已在優先級清單中", Toast.LENGTH_SHORT).show();
@@ -340,6 +479,7 @@ public class NetworkVoiceFragment extends Fragment {
         PrefsManager.saveWifiSsidList(ctx, wifiSsids);
         wifiAdapter.notifyItemInserted(wifiSsids.size() - 1);
         updateWifiEmptyState();
+        notifyServiceWifiConfigChanged();
     }
 
     private void updateWifiEmptyState() {
@@ -399,5 +539,24 @@ public class NetworkVoiceFragment extends Fragment {
         } else {
             tvBtTargetDevice.setText("目標裝置：" + name + " (" + addr + ")");
         }
+    }
+
+    private static int intervalSecToChipId(int sec) {
+        switch (WifiReconnectConfig.normalizeCheckIntervalSec(sec)) {
+            case 2: return R.id.chipWifiInt2;
+            case 3: return R.id.chipWifiInt3;
+            case 5: return R.id.chipWifiInt5;
+            case 10: return R.id.chipWifiInt10;
+            case 1:
+            default: return R.id.chipWifiInt1;
+        }
+    }
+
+    private static int chipIdToIntervalSec(int chipId) {
+        if (chipId == R.id.chipWifiInt2) return 2;
+        if (chipId == R.id.chipWifiInt3) return 3;
+        if (chipId == R.id.chipWifiInt5) return 5;
+        if (chipId == R.id.chipWifiInt10) return 10;
+        return 1;
     }
 }

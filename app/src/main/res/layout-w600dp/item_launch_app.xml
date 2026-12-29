@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wide / Car / Tablet (>= 600dp): Single-row horizontal layout with Edit + Switch at trailing end -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Fyt.Card.Tonal"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="68dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="10dp">
+
+        <!-- Accessible Drag Handle -->
+        <ImageView
+            android:id="@+id/ivDragHandle"
+            android:layout_width="34dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/cd_drag_handle"
+            android:paddingHorizontal="5dp"
+            android:paddingVertical="8dp"
+            android:src="@drawable/ic_drag_handle"
+            app:tint="@color/md_on_surface_variant" />
+
+        <!-- Real App / Action Icon -->
+        <ImageView
+            android:id="@+id/ivAppIcon"
+            android:layout_width="@dimen/item_icon_size"
+            android:layout_height="@dimen/item_icon_size"
+            android:layout_marginStart="2dp"
+            android:contentDescription="@null" />
+
+        <!-- Title + Wait Time & Badges -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvAppName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="應用程式名稱"
+                android:textAppearance="@style/TextAppearance.Fyt.ItemTitle" />
+
+            <TextView
+                android:id="@+id/tvMetaLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="啟動前等 5 秒"
+                android:textAppearance="@style/TextAppearance.Fyt.Caption" />
+        </LinearLayout>
+
+        <!-- Edit Button (>= 48dp touch height) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnEdit"
+            style="@style/Widget.Fyt.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@string/cd_edit_item"
+            android:minWidth="52dp"
+            android:paddingHorizontal="10dp"
+            android:text="編輯" />
+
+        <!-- Per-Item Enable/Disable Switch positioned right after Edit -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switchItemEnabled"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+    </LinearLayout>
+
+</com.google.android.material.card.MaterialCardView>

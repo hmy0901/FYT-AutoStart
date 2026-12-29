@@ -12,6 +12,10 @@ import android.view.accessibility.AccessibilityEvent;
 
 import java.util.List;
 
+/**
+ * Minimalist AccessibilityService dedicated exclusively to triggering system voice overlay
+ * via GLOBAL_ACTION_ASSIST (canRetrieveWindowContent="false", zero screen reading).
+ */
 public class AssistTriggerAccessibilityService extends AccessibilityService {
     private static final String TAG = "AssistTriggerA11y";
     private static final int GLOBAL_ACTION_ASSIST = 16;
@@ -47,19 +51,46 @@ public class AssistTriggerAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
-    public static boolean isServiceEnabled(Context context) {
-        if (instance != null) return true;
+    public static boolean isServiceConnected() {
+        return instance != null;
+    }
+
+    public static boolean isAuthorizationEnabledInSettings(Context context) {
+        if (context == null) return false;
         try {
             String enabled = Settings.Secure.getString(
                     context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (enabled != null) {
+            if (enabled != null && !enabled.isEmpty()) {
                 String expected = context.getPackageName() + "/" + AssistTriggerAccessibilityService.class.getName();
                 String shortExpected = context.getPackageName() + "/." + AssistTriggerAccessibilityService.class.getSimpleName();
-                return enabled.contains(expected) || enabled.contains(shortExpected);
+                for (String token : enabled.split(":")) {
+                    if (expected.equals(token) || shortExpected.equals(token)) {
+                        return true;
+                    }
+                }
             }
         } catch (Exception ignored) {
         }
         return false;
+    }
+
+    public static boolean isServiceEnabled(Context context) {
+        return isServiceConnected() || isAuthorizationEnabledInSettings(context);
+    }
+
+    public static String getHonestStatusSummary(Context context) {
+        boolean authorized = isAuthorizationEnabledInSettings(context);
+        boolean connected = isServiceConnected();
+        if (authorized && connected) {
+            return "授權：已授權｜服務：已連線・不讀取螢幕內容";
+        }
+        if (connected) {
+            return "授權：檢查中｜服務：已連線・不讀取螢幕內容";
+        }
+        if (authorized) {
+            return "授權：已授權｜服務：未連線（若車機重啟後失效請於系統無障礙重新開啟）";
+        }
+        return "授權：未開啟｜服務：未連線（選用，零螢幕讀取權限）";
     }
 
     public static boolean triggerSystemAssist(Context context) {
